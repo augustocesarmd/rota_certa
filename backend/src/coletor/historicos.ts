@@ -12,7 +12,8 @@ import { ErroPortal, ErroTemporario } from '../portal/erros.js';
 // Fase 2: busca o histórico das entregas da fila, uma de cada vez,
 // no ritmo que o limitador permitir (o histórico tem a menor prioridade).
 
-const TAMANHO_DO_LOTE = 10;
+// Lote pequeno: um pedido de prioridade (detalhe aberto na tela) espera, no máximo, o lote atual.
+const TAMANHO_DO_LOTE = 3;
 
 /** Processa um lote da fila de históricos. Devolve quantas entregas foram processadas. */
 export async function processarLoteDeHistoricos(

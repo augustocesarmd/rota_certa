@@ -109,14 +109,15 @@ export async function salvarHistorico(banco: Banco, detalhe: EntregaDetalhe): Pr
 
 /**
  * A fila de históricos: entregas cujo histórico nunca foi buscado ou ficou desatualizado.
- * Primeiro as que mudaram depois de já terem histórico (mudanças recentes no portal),
+ * Primeiro as que alguém pediu ao abrir o detalhe na tela (a mais antiga, que espera há mais tempo),
+ * depois as que mudaram depois de já terem histórico (mudanças recentes no portal),
  * depois as que nunca tiveram, das mais recentes para as mais antigas.
  */
 export async function listarPendentesDeHistorico(banco: Banco, limite: number): Promise<string[]> {
   const { rows } = await banco.query<{ codigo_rastreio: string }>(
     `SELECT codigo_rastreio FROM entregas
       WHERE historico_versao IS NULL OR historico_versao < atualizado_em
-      ORDER BY (historico_versao IS NULL), atualizado_em DESC
+      ORDER BY (historico_pedido_em IS NULL), historico_pedido_em, (historico_versao IS NULL), atualizado_em DESC
       LIMIT $1`,
     [limite],
   );

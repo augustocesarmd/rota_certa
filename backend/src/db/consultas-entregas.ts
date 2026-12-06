@@ -98,8 +98,17 @@ function numeroOuNulo(valor: string | null): number | null {
   return valor === null ? null : Number(valor);
 }
 
-/** Detalhe de uma entrega com o histórico completo, ou null se não existir. */
+/**
+ * Detalhe de uma entrega com o histórico completo, ou null se não existir.
+ * Se o histórico ainda não foi buscado, deixa um pedido de prioridade no banco: o coletor
+ * (único que fala com o portal) busca essa entrega antes das outras da fila.
+ */
 export async function consultarEntrega(banco: Banco, codigo: string) {
+  await banco.query(
+    `UPDATE entregas SET historico_pedido_em = now()
+      WHERE codigo_rastreio = $1 AND ${PENDENTE} AND historico_pedido_em IS NULL`,
+    [codigo],
+  );
   const { rows } = await banco.query<LinhaDetalhe>(
     `SELECT *, ${PENDENTE} AS historico_pendente FROM entregas WHERE codigo_rastreio = $1`,
     [codigo],
@@ -113,7 +122,12 @@ export async function consultarEntrega(banco: Banco, codigo: string) {
     [codigo],
   );
 
-  const { dados_portal: dadosPortal, historico_versao: _versao, ...colunas } = linha;
+  const {
+    dados_portal: dadosPortal,
+    historico_versao: _versao,
+    historico_pedido_em: _pedido,
+    ...colunas
+  } = linha;
   return {
     ...colunas,
     peso_kg: numeroOuNulo(linha.peso_kg),

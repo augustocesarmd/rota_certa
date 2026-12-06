@@ -146,7 +146,7 @@ function Conteudo({ entrega }: { entrega: DetalheEntrega }) {
         </h3>
         {entrega.historico_pendente && (
           <p className="mb-3 rounded-controle bg-sinal-tinta p-3 text-xs text-sinal-texto">
-            Histórico completo ainda na fila de sincronização.
+            Buscando o histórico no portal… ele aparece aqui em instantes.
           </p>
         )}
         {ocorrencias.length > 0 ? (

@@ -4,6 +4,7 @@ import { VigiaDoAcesso } from '../src/coletor/acesso.js';
 import { sincronizarLista } from '../src/coletor/sincronizacao.js';
 import { criarBanco, type Banco } from '../src/db/conexao.js';
 import { aplicarMigracoes } from '../src/db/migracoes.js';
+import { consultarEntrega } from '../src/db/consultas-entregas.js';
 import { resumirBase } from '../src/db/repositorio-entregas.js';
 import { ClientePortal } from '../src/portal/cliente-http.js';
 import { Limitador } from '../src/portal/limitador.js';
@@ -232,21 +233,36 @@ describe('VigiaDoAcesso', () => {
     return new VigiaDoAcesso(cliente, 1000, agora);
   }
 
-  it('avisa que o acesso acabou quando o portal diz encerrado', async () => {
-    expect(await vigiaComEstado(true).encerrou()).toBe(true);
+  it('entra em pausa quando o portal diz encerrado e retoma quando o acesso volta', async () => {
+    let agora = 0;
+    const vigia = vigiaComEstado(true, () => agora);
+
+    expect(await vigia.podeConsultar()).toBe(false);
+    expect(vigia.emPausa).toBe(true);
+
+    vigiaComEstado(false, () => agora);
+    agora = 2000;
+    expect(await vigia.podeConsultar()).toBe(true);
+    expect(vigia.emPausa).toBe(false);
+  });
+
+  it('credenciais recusadas também põem o coletor em pausa', async () => {
+    const vigia = vigiaComEstado(false);
+    vigia.credenciaisRecusadas();
+    expect(vigia.emPausa).toBe(true);
   });
 
   it('só pergunta ao portal de tempos em tempos', async () => {
     let agora = 0;
     const vigia = vigiaComEstado(false, () => agora);
 
-    expect(await vigia.encerrou()).toBe(false);
+    expect(await vigia.podeConsultar()).toBe(true);
     agora = 500;
-    await vigia.encerrou();
+    await vigia.podeConsultar();
     expect(portal.quantas('/api/_/conta/estado')).toBe(1);
 
     agora = 1500;
-    await vigia.encerrou();
+    await vigia.podeConsultar();
     expect(portal.quantas('/api/_/conta/estado')).toBe(2);
   });
 
@@ -254,7 +270,7 @@ describe('VigiaDoAcesso', () => {
     const vigia = vigiaComEstado(false);
     portal.forcarRespostas({ status: 200, corpo: { sem: 'campo' } });
 
-    expect(await vigia.encerrou()).toBe(false);
+    expect(await vigia.podeConsultar()).toBe(true);
   });
 });
 
@@ -291,13 +307,26 @@ describe('processarLoteDeHistoricos', () => {
     expect((await resumirBase(banco)).historicosPendentes).toBe(0);
   });
 
-  it('busca o histórico das pendentes, no máximo 10 por lote', async () => {
+  it('busca o histórico das pendentes, no máximo 3 por lote', async () => {
     await sincronizarLista(banco, cliente);
 
-    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(10);
-    expect((await resumirBase(banco)).historicosPendentes).toBe(110);
+    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(3);
+    expect((await resumirBase(banco)).historicosPendentes).toBe(117);
     const { rows } = await banco.query('SELECT count(*)::int AS total FROM ocorrencias');
-    expect(rows[0]).toEqual({ total: 10 });
+    expect(rows[0]).toEqual({ total: 3 });
+  });
+
+  it('uma entrega aberta na tela passa na frente da fila', async () => {
+    await sincronizarLista(banco, cliente);
+    // RC0000 é a mais antiga: sozinha, seria a última da fila.
+    await consultarEntrega(banco, 'RC0000');
+
+    await processarLoteDeHistoricos(banco, cliente);
+
+    const { rows } = await banco.query<{ codigo_rastreio: string }>(
+      'SELECT DISTINCT codigo_rastreio FROM ocorrencias',
+    );
+    expect(rows.map((linha) => linha.codigo_rastreio)).toContain('RC0000');
   });
 
   it('tira da fila uma entrega cujo detalhe não existe (404), sem travar as outras', async () => {

@@ -48,7 +48,7 @@ Quatro serviços no `docker-compose.yml`:
 | `db` | PostgreSQL 17, com volume próprio |
 | `migracao` | Aplica as migrações SQL e termina |
 | `coletor` | Único processo que fala com o portal; sincroniza a lista e busca os históricos |
-| `api` | Fastify: serve a API de leitura e a tela já compilada, no mesmo endereço |
+| `api` | Fastify: serve a API de leitura e a tela já compilada, no mesmo endereço. Só lê a base; a única escrita é o pedido de prioridade de histórico (veja "Limite de requisições") |
 
 Decisões principais:
 
@@ -77,8 +77,8 @@ O coletor imita o que o site faz:
 2. Com o token vencido, o portal responde `401 token_expirado`. O coletor chama `/auth/renovar` **uma única vez**, mesmo que várias requisições recebam o 401 ao mesmo tempo (as outras esperam a mesma renovação), e repete o pedido.
 3. O cookie de renovação só é enviado às chamadas de `/api/_/auth`, como o navegador faz (`Path=/api/_/auth`). As requisições de dados levam só o token.
 4. Se a renovação for recusada, faz login completo de novo. Se o portal recusar até a sessão recém-criada, desiste depois de 3 trocas seguidas, para não entrar em laço infinito.
-5. **Login recusado por credencial (401/403)** não é repetido: o coletor registra o motivo e desliga.
-6. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. Quando `encerrado` é verdadeiro (o acesso acaba em 08/12/2026 às 07:00), ele para sozinho em vez de insistir.
+5. **Login recusado por credencial (401/403)** não é repetido em laço: o coletor registra o motivo e entra em pausa.
+6. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. Quando `encerrado` é verdadeiro (o acesso acaba em 08/12/2026 às 07:00), ele entra em **pausa** em vez de insistir, e retoma sozinho se o acesso for reaberto (ex.: para a demonstração).
 
 Senha, token e cookie nunca vão para o log.
 
@@ -90,7 +90,7 @@ O portal limita as requisições e responde `429` com `Retry-After` quando o lim
 - O `x-ratelimit-remaining` de cada resposta ajusta a contagem local (vale o menor valor).
 - Se mesmo assim vier um `429`, o limitador pausa o tempo do `Retry-After`.
 - **Prioridade:** a sincronização da lista tem fichas reservadas; os históricos usam o que sobrar. A lista nunca fica esperando atrás da fila de históricos.
-- Consequência: do zero, a lista (cerca de 2.400 entregas, 48 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **2 h 30**. Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso e o detalhe da entrega aparece sem ocorrências.
+- Consequência: do zero, a lista (cerca de 2.400 entregas, 48 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **2 h 30**. Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso. **Abrir o detalhe de uma entrega sem histórico passa essa entrega na frente da fila:** a API deixa um pedido de prioridade no banco (a API nunca fala com o portal) e o coletor a busca em seguida; o detalhe mostra "buscando o histórico" e se completa sozinho em alguns segundos.
 - Uma observação não explicada: o navegador chegou a mostrar `x-ratelimit-remaining: 38`, acima dos 20 da investigação. Pode ser outro balde ou outro limite; por segurança o coletor continua usando o valor conservador (20), e nos logs não houve nenhum `429`.
 
 ## Falhas do portal
@@ -102,7 +102,7 @@ O portal é instável de propósito: devolve `500`, `502` e `503` aleatórios, r
 - diferencia o `503` **em HTML** (manutenção programada: espera 30 s e tenta de novo, sem contar como falha) do `503` **em JSON** (instabilidade momentânea: backoff normal);
 - trata `404` e outros erros definitivos como definitivos: registra e segue para a próxima entrega, sem travar a fila.
 
-Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O coletor não cai por causa do portal; se o processo morrer com erro, o Docker o reinicia (`restart: on-failure`). Quando o coletor desliga de propósito (fim do acesso), o Docker não o religa.
+Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O coletor não cai por causa do portal; se o processo morrer, o Docker o reinicia (`restart: unless-stopped`). Em pausa por fim de acesso, o processo continua vivo (só para de consultar o portal).
 
 ## Duplicatas e atualizações
 
@@ -130,7 +130,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 
 ## Testes
 
-- **Back-end (63):** controle de limite, renovação de sessão (inclusive a renovação única e o cookie só nas chamadas de autenticação), cliente HTTP contra um portal falso (429, 500/502/503, manutenção em HTML, timeout), sincronização (carga inicial, incremental, entrega alterada no meio da leitura, releitura completa), vigia do acesso, repositório e API.
+- **Back-end (65):** controle de limite, renovação de sessão (inclusive a renovação única e o cookie só nas chamadas de autenticação), cliente HTTP contra um portal falso (429, 500/502/503, manutenção em HTML, timeout), sincronização (carga inicial, incremental, entrega alterada no meio da leitura, releitura completa), vigia do acesso, repositório e API.
 - **Tela (45):** componentes e páginas com a API simulada.
 - O portal falso (`backend/test/portal-falso.ts`) imita as regras descobertas, para testar falhas sem gastar requisições do portal real.
 
@@ -146,7 +146,6 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 
 - Detectar entregas removidas do portal e marcá-las, em vez de apagá-las.
 - Pular a busca do histórico das entregas já entregues e sem mudança, para encurtar a carga do zero.
-- Buscar o histórico sob demanda quando alguém abre o detalhe de uma entrega ainda sem ocorrências (com prioridade acima da fila).
 - Um endpoint de saúde do coletor (última sincronização, fila de históricos, últimos erros) e alertas simples.
 - Testes de ponta a ponta com o navegador e teste automatizado do atalho do Windows.
 - Atualização por eventos na tela (SSE) em vez de consulta a cada 5 s.
