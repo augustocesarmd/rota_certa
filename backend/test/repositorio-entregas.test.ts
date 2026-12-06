@@ -8,7 +8,13 @@ import {
   salvarEntregas,
   salvarHistorico,
 } from '../src/db/repositorio-entregas.js';
-import type { Entrega, EntregaDetalhe, Ocorrencia } from '../src/portal/esquemas.js';
+import {
+  lerDetalhe,
+  lerEntrega,
+  type Entrega,
+  type EntregaDetalhe,
+  type Ocorrencia,
+} from '../src/portal/esquemas.js';
 
 // Testes de integração: rodam contra um PostgreSQL de verdade.
 const URL_TESTE =
@@ -16,7 +22,8 @@ const URL_TESTE =
 
 let banco: Banco;
 
-function entrega(dados: Partial<Entrega> = {}): Entrega {
+/** Entrega como o portal manda; passa pela mesma tradução usada em produção. */
+function entregaDoPortal(dados: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     codigo_rastreio: 'RC0000000001',
     nota_fiscal: '912097',
@@ -37,12 +44,22 @@ function entrega(dados: Partial<Entrega> = {}): Entrega {
   };
 }
 
+function entrega(dados: Record<string, unknown> = {}): Entrega {
+  const leitura = lerEntrega(entregaDoPortal(dados));
+  if (!leitura.sucesso)
+    throw new Error(`Entrega de teste inválida: ${leitura.problemas.join(', ')}`);
+  return leitura.dados;
+}
+
 function ocorrencia(tipo: string, ocorridoEm: string): Ocorrencia {
   return { tipo, descricao: tipo, local: 'Maringá/PR', ocorrido_em: ocorridoEm };
 }
 
-function detalhe(dados: Partial<Entrega>, ocorrencias: Ocorrencia[]): EntregaDetalhe {
-  return { ...entrega(dados), ocorrencias };
+function detalhe(dados: Record<string, unknown>, ocorrencias: Ocorrencia[]): EntregaDetalhe {
+  const leitura = lerDetalhe({ ...entregaDoPortal(dados), ocorrencias });
+  if (!leitura.sucesso)
+    throw new Error(`Detalhe de teste inválido: ${leitura.problemas.join(', ')}`);
+  return leitura.dados;
 }
 
 async function buscarEntrega(codigo: string) {
@@ -107,8 +124,7 @@ describe('salvarEntregas', () => {
   });
 
   it('guarda campos novos do portal sem quebrar', async () => {
-    const comCampoNovo = { ...entrega(), motorista: 'João' } as Entrega;
-    await salvarEntregas(banco, [comCampoNovo]);
+    await salvarEntregas(banco, [entrega({ motorista: 'João' })]);
 
     const [linha] = await buscarEntrega('RC0000000001');
     expect(linha?.dados_portal).toMatchObject({ motorista: 'João' });

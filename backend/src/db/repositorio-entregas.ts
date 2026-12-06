@@ -54,7 +54,7 @@ function parametrosDaEntrega(entrega: Entrega): unknown[] {
     entrega.criado_em,
     entrega.atualizado_em,
     entrega.ultima_ocorrencia,
-    entrega,
+    entrega.dados_portal,
   ];
 }
 

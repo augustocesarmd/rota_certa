@@ -195,7 +195,39 @@ describe('sincronizarLista', () => {
   });
 });
 
+describe('formato alternativo do portal (visto no portal real em 06/12)', () => {
+  it('a carga inicial grava todas as entregas mesmo com campos renomeados', async () => {
+    entregas = entregas.map(({ destinatario, previsao_entrega, ...resto }) => ({
+      ...resto,
+      destinatario: {
+        razao_social: (destinatario as { nome: string }).nome,
+        cidade: 'Maringá',
+        uf: 'PR',
+      },
+      previsao: previsao_entrega,
+      canal_venda: 'marketplace',
+    }));
+
+    await sincronizarLista(banco, cliente);
+
+    const { rows } = await banco.query<{ destinatario_nome: string; previsao_entrega: string }>(
+      `SELECT destinatario_nome, previsao_entrega FROM entregas WHERE codigo_rastreio = 'RC0007'`,
+    );
+    expect(await codigosNaBase()).toHaveLength(120);
+    expect(rows[0]).toEqual({ destinatario_nome: 'Loja 7', previsao_entrega: '2026-12-10' });
+  });
+});
+
 describe('processarLoteDeHistoricos', () => {
+  it('um detalhe em formato inesperado não trava a fila', async () => {
+    entregas = entregas.slice(0, 3);
+    await sincronizarLista(banco, cliente);
+    portal.forcarRespostas({ status: 200, corpo: { codigo_rastreio: 'RC0000' } });
+
+    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(3);
+    expect((await resumirBase(banco)).historicosPendentes).toBe(0);
+  });
+
   it('busca o histórico das pendentes, no máximo 10 por lote', async () => {
     await sincronizarLista(banco, cliente);
 

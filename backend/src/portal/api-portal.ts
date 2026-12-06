@@ -1,12 +1,8 @@
 import { z } from 'zod';
 import { logger } from '../logger.js';
 import type { ClientePortal } from './cliente-http.js';
-import {
-  esquemaEntrega,
-  esquemaEntregaDetalhe,
-  type Entrega,
-  type EntregaDetalhe,
-} from './esquemas.js';
+import { ErroPortal } from './erros.js';
+import { lerDetalhe, lerEntrega, type Entrega, type EntregaDetalhe } from './esquemas.js';
 import type { Prioridade } from './limitador.js';
 
 // As duas perguntas que o coletor faz ao portal: a lista de entregas e o detalhe de uma.
@@ -53,7 +49,11 @@ export async function listarEntregas(
   }
 
   const resposta = await cliente.obterJson(`/api/_/v2/entregas?${parametros}`, prioridade);
-  const pagina = esquemaPagina.parse(resposta);
+  const leitura = esquemaPagina.safeParse(resposta);
+  if (!leitura.success) {
+    throw new ErroPortal(`Página da lista em formato inesperado: ${leitura.error.message}`);
+  }
+  const pagina = leitura.data;
 
   return {
     entregas: validarItens(pagina.itens),
@@ -73,7 +73,13 @@ export async function buscarDetalhe(
     `/api/_/v2/entregas/${encodeURIComponent(codigoRastreio)}`,
     prioridade,
   );
-  return esquemaEntregaDetalhe.parse(resposta);
+  const leitura = lerDetalhe(resposta);
+  if (!leitura.sucesso) {
+    throw new ErroPortal(
+      `Detalhe de ${codigoRastreio} em formato inesperado (campos: ${leitura.problemas.join(', ')})`,
+    );
+  }
+  return leitura.dados;
 }
 
 const FORMATO_DO_FILTRO = new Intl.DateTimeFormat('sv-SE', {
@@ -99,12 +105,12 @@ export function paraFormatoDoFiltro(dataIso: string): string {
 function validarItens(itens: unknown[]): Entrega[] {
   const entregas: Entrega[] = [];
   for (const item of itens) {
-    const resultado = esquemaEntrega.safeParse(item);
-    if (resultado.success) {
-      entregas.push(resultado.data);
+    const leitura = lerEntrega(item);
+    if (leitura.sucesso) {
+      entregas.push(leitura.dados);
     } else {
       logger.error(
-        { item, problemas: resultado.error.issues.map((problema) => problema.path.join('.')) },
+        { item, problemas: leitura.problemas },
         'Entrega com formato inesperado ignorada',
       );
     }
