@@ -1,5 +1,7 @@
 x-backend: &backend
-  build: ./backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
   environment: &ambiente-backend
     DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
 
@@ -40,7 +42,7 @@ services:
       migracao:
         condition: service_completed_successfully
 
-  # API de consulta (e, depois, a tela). Só lê o banco: funciona mesmo com o portal fora do ar.
+  # API de consulta e tela web (mesmo endereço). Só lê o banco: funciona com o portal fora do ar.
   api:
     <<: *backend
     command: ["node", "dist/api/principal.js"]

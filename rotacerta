@@ -13,13 +13,15 @@ fi
 case "$1" in
   up)
     docker compose up --build -d
-    echo "Aplicação no ar. Para acompanhar o coletor: ./rotacerta logs"
+    echo "Aplicação no ar. Tela em http://localhost:8080 (porta WEB_PORT do .env)."
+    echo "Para acompanhar o coletor: ./rotacerta logs"
     ;;
   reset)
     echo "Apagando a base e subindo do zero..."
     docker compose down -v
     docker compose up --build -d
-    echo "Aplicação no ar com a base vazia. Para acompanhar o coletor: ./rotacerta logs"
+    echo "Aplicação no ar com a base vazia. Tela em http://localhost:8080 (porta WEB_PORT do .env)."
+    echo "Para acompanhar o coletor: ./rotacerta logs"
     ;;
   logs)
     docker compose logs -f coletor

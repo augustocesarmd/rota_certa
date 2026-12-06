@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { criarServidor } from '../src/api/servidor.js';
 import { criarBanco, type Banco } from '../src/db/conexao.js';
@@ -9,7 +12,7 @@ const URL_TESTE =
   process.env.DATABASE_URL_TESTE ?? 'postgres://rotacerta:rotacerta@localhost:5432/rotacerta_teste';
 
 let banco: Banco;
-let app: ReturnType<typeof criarServidor>;
+let app: Awaited<ReturnType<typeof criarServidor>>;
 
 function doPortal(dados: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -84,7 +87,7 @@ beforeAll(async () => {
   });
   if (!detalhe.sucesso) throw new Error(detalhe.problemas.join(', '));
   await salvarHistorico(banco, detalhe.dados);
-  app = criarServidor(banco);
+  app = await criarServidor(banco);
 });
 
 afterAll(async () => {
@@ -163,5 +166,62 @@ describe('GET /api/resumo', () => {
       historicos_pendentes: 2,
       por_status: { coletada: 2, entregue: 1 },
     });
+  });
+});
+
+describe('tela servida pela API', () => {
+  let pasta: string;
+  let appComTela: Awaited<ReturnType<typeof criarServidor>>;
+
+  beforeAll(async () => {
+    pasta = await mkdtemp(join(tmpdir(), 'tela-'));
+    await mkdir(join(pasta, 'assets'));
+    await writeFile(join(pasta, 'index.html'), '<html>tela</html>');
+    await writeFile(join(pasta, 'assets', 'app-abc123.js'), 'console.log(1)');
+    appComTela = await criarServidor(banco, { pastaDaTela: pasta });
+  });
+
+  afterAll(async () => {
+    await appComTela.close();
+    await rm(pasta, { recursive: true });
+  });
+
+  const pedir = (url: string) => appComTela.inject({ method: 'GET', url });
+
+  it('entrega o index.html na raiz', async () => {
+    const resposta = await pedir('/');
+    expect(resposta.statusCode).toBe(200);
+    expect(resposta.body).toContain('tela');
+  });
+
+  it('devolve o index.html para o link de uma entrega (rota da tela)', async () => {
+    const resposta = await pedir('/entregas/RCA?status=entregue');
+    expect(resposta.statusCode).toBe(200);
+    expect(resposta.body).toContain('tela');
+    expect(resposta.headers['cache-control']).toContain('max-age=0');
+  });
+
+  it('deixa os arquivos com hash no cache do navegador', async () => {
+    const resposta = await pedir('/assets/app-abc123.js');
+    expect(resposta.statusCode).toBe(200);
+    expect(resposta.headers['cache-control']).toContain('immutable');
+  });
+
+  it('não confunde rota da API inexistente com rota da tela', async () => {
+    const resposta = await pedir('/api/nao-existe');
+    expect(resposta.statusCode).toBe(404);
+    expect(resposta.json()).toEqual({ erro: 'rota_nao_encontrada' });
+  });
+
+  it('as rotas da API continuam funcionando', async () => {
+    expect((await pedir('/api/resumo')).statusCode).toBe(200);
+  });
+});
+
+describe('sem a tela', () => {
+  it('responde 404 em JSON para qualquer rota desconhecida', async () => {
+    const resposta = await app.inject({ method: 'GET', url: '/qualquer' });
+    expect(resposta.statusCode).toBe(404);
+    expect(resposta.json()).toEqual({ erro: 'rota_nao_encontrada' });
   });
 });

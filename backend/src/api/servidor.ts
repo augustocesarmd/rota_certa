@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Banco } from '../db/conexao.js';
 import { consultarEntrega, consultarEntregas, resumirParaTela } from '../db/consultas-entregas.js';
 import { logger } from '../logger.js';
+import { registrarTela } from './tela.js';
 
 // API de consulta: só lê o banco, nunca fala com o portal.
 // Por isso continua respondendo mesmo com o portal fora do ar.
@@ -22,7 +23,12 @@ const esquemaFiltro = z.object({
   por_pagina: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-export function criarServidor(banco: Banco) {
+export interface OpcoesServidor {
+  /** Pasta com a tela já compilada. Sem ela, a API responde só às rotas /api. */
+  pastaDaTela?: string;
+}
+
+export async function criarServidor(banco: Banco, opcoes: OpcoesServidor = {}) {
   // A tela consulta a cada poucos segundos: logar cada requisição só poluiria o terminal.
   const app = Fastify({
     loggerInstance: logger,
@@ -58,6 +64,14 @@ export function criarServidor(banco: Banco) {
   });
 
   app.get('/api/resumo', async () => resumirParaTela(banco));
+
+  if (opcoes.pastaDaTela) {
+    await registrarTela(app, opcoes.pastaDaTela);
+  } else {
+    app.setNotFoundHandler((_requisicao, resposta) =>
+      resposta.status(404).send({ erro: 'rota_nao_encontrada' }),
+    );
+  }
 
   return app;
 }

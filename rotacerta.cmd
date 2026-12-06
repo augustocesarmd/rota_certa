@@ -18,14 +18,16 @@ goto ajuda
 
 :up
 docker compose up --build -d || exit /b 1
-echo Aplicacao no ar. Para acompanhar o coletor: rotacerta logs
+echo Aplicacao no ar. Tela em http://localhost:8080 (porta WEB_PORT do .env).
+echo Para acompanhar o coletor: rotacerta logs
 exit /b 0
 
 :reset
 echo Apagando a base e subindo do zero...
 docker compose down -v
 docker compose up --build -d || exit /b 1
-echo Aplicacao no ar com a base vazia. Para acompanhar o coletor: rotacerta logs
+echo Aplicacao no ar com a base vazia. Tela em http://localhost:8080 (porta WEB_PORT do .env).
+echo Para acompanhar o coletor: rotacerta logs
 exit /b 0
 
 :logs

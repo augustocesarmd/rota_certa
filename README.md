@@ -22,6 +22,8 @@ Pré-requisito: Docker com Docker Compose.
    | Windows (PowerShell ou CMD) | `rotacerta up` |
    | Qualquer sistema, sem atalho | `docker compose up --build -d` |
 
+3. Abra a tela em **http://localhost:8080** (a porta vem de `WEB_PORT` no `.env`). A API e a tela usam o mesmo endereço; no começo a lista se enche sozinha, conforme o coletor termina a carga inicial.
+
 ### Atalhos
 
 | Comando | O que faz |

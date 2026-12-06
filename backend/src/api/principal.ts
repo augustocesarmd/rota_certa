@@ -4,10 +4,12 @@ import { criarServidor } from './servidor.js';
 
 // Ponto de entrada da API.
 const PORTA = Number(process.env.PORTA ?? 3000);
+// Pasta da tela compilada; no Docker vem da variável PASTA_DA_TELA.
+const PASTA_DA_TELA = process.env.PASTA_DA_TELA;
 
 async function iniciarApi(): Promise<void> {
   const banco = criarBanco();
-  const app = criarServidor(banco);
+  const app = await criarServidor(banco, PASTA_DA_TELA ? { pastaDaTela: PASTA_DA_TELA } : {});
 
   for (const sinal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(sinal, () => {
