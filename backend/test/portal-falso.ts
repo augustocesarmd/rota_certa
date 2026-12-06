@@ -99,7 +99,7 @@ export class PortalFalso {
       if (login !== CREDENCIAIS.login || senha !== CREDENCIAIS.senha) {
         return json(401, { erro: 'credenciais_invalidas' });
       }
-      return this.emitirToken({ 'set-cookie': `${COOKIE_RENOVACAO}; HttpOnly; Path=/` });
+      return this.emitirToken({ 'set-cookie': `${COOKIE_RENOVACAO}; HttpOnly; Path=/api/_/auth` });
     }
     if (caminho === '/api/_/auth/renovar') {
       const temCookie = (cabecalhos.cookie ?? '').includes(COOKIE_RENOVACAO);

@@ -1,11 +1,18 @@
 import { z } from 'zod';
 import { logger } from '../logger.js';
-import { ErroPortal, ErroTemporario, eStatusTemporario } from './erros.js';
+import {
+  ErroCredenciaisRecusadas,
+  ErroPortal,
+  ErroTemporario,
+  eStatusTemporario,
+} from './erros.js';
 
 // Sessão com o portal, no mesmo formato que o próprio site usa:
 // - o login devolve um token curto (cerca de 3 minutos) e grava um cookie de renovação;
 // - quando o token vence, o cookie troca por um token novo, sem mandar a senha de novo;
 // - se até a renovação falhar, faz login completo outra vez.
+// O cookie de renovação (rc_rt, válido por 8 horas e trocado a cada renovação) tem
+// Path=/api/_/auth: como o navegador faz, só o mandamos nas chamadas de autenticação.
 
 /** O portal recusa requisições sem este cabeçalho (erro 400 "cliente_nao_suportado"). */
 export const IDENTIFICACAO_DO_CLIENTE = 'portal-web/3.4.1';
@@ -19,9 +26,15 @@ export interface OpcoesSessao {
   timeoutMs: number;
 }
 
+interface CookieGuardado {
+  valor: string;
+  /** Atributo Path do cookie: ele só acompanha requisições a endereços que começam por isto. */
+  caminho: string;
+}
+
 export class Sessao {
   private token: string | null = null;
-  private readonly cookies = new Map<string, string>();
+  private readonly cookies = new Map<string, CookieGuardado>();
   private renovacaoEmAndamento: Promise<void> | null = null;
 
   constructor(private readonly opcoes: OpcoesSessao) {}
@@ -30,16 +43,13 @@ export class Sessao {
     return this.token;
   }
 
-  /** Cabeçalhos que acompanham toda requisição ao portal. */
+  /** Cabeçalhos que acompanham toda requisição de dados ao portal (os cookies vão só na autenticação). */
   cabecalhos(): Record<string, string> {
     const cabecalhos: Record<string, string> = {
       'X-RC-Client': IDENTIFICACAO_DO_CLIENTE,
       Accept: 'application/json',
     };
     if (this.token) cabecalhos.Authorization = `Bearer ${this.token}`;
-    if (this.cookies.size > 0) {
-      cabecalhos.Cookie = [...this.cookies].map(([nome, valor]) => `${nome}=${valor}`).join('; ');
-    }
     return cabecalhos;
   }
 
@@ -104,6 +114,9 @@ export class Sessao {
     if (!resposta.ok) {
       const mensagem = `Login no portal falhou (status ${resposta.status})`;
       if (eStatusTemporario(resposta.status)) throw new ErroTemporario(mensagem, resposta.status);
+      if (resposta.status === 401 || resposta.status === 403) {
+        throw new ErroCredenciaisRecusadas(mensagem, resposta.status);
+      }
       throw new ErroPortal(mensagem, resposta.status);
     }
     this.token = esquemaToken.parse(await resposta.json()).access_token;
@@ -113,6 +126,8 @@ export class Sessao {
   private async enviar(caminho: string, corpo?: object): Promise<Response> {
     // Igual ao site: a renovação leva o token vencido e o cookie; o login vai sem token.
     const cabecalhos = this.cabecalhos();
+    const cookie = this.cookiesPara(caminho);
+    if (cookie) cabecalhos.Cookie = cookie;
     if (corpo) {
       delete cabecalhos.Authorization;
       cabecalhos['Content-Type'] = 'application/json';
@@ -133,13 +148,26 @@ export class Sessao {
     return resposta;
   }
 
+  /** Cookies cujo Path cobre este endereço, no formato do cabeçalho Cookie. */
+  private cookiesPara(caminho: string): string {
+    return [...this.cookies]
+      .filter(([, cookie]) => caminho.startsWith(cookie.caminho))
+      .map(([nome, cookie]) => `${nome}=${cookie.valor}`)
+      .join('; ');
+  }
+
   private guardarCookies(resposta: Response): void {
     for (const cookie of resposta.headers.getSetCookie()) {
-      const [par = ''] = cookie.split(';');
+      const [par = '', ...atributos] = cookie.split(';');
       const separador = par.indexOf('=');
-      if (separador > 0) {
-        this.cookies.set(par.slice(0, separador).trim(), par.slice(separador + 1).trim());
-      }
+      if (separador <= 0) continue;
+      const caminho = atributos
+        .map((atributo) => atributo.trim())
+        .find((atributo) => atributo.toLowerCase().startsWith('path='));
+      this.cookies.set(par.slice(0, separador).trim(), {
+        valor: par.slice(separador + 1).trim(),
+        caminho: caminho ? caminho.slice('path='.length) : '/',
+      });
     }
   }
 }

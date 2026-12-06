@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buscarDetalhe, listarEntregas } from '../src/portal/api-portal.js';
 import { ClientePortal } from '../src/portal/cliente-http.js';
-import { ErroPortal, ErroTemporario } from '../src/portal/erros.js';
+import { ErroCredenciaisRecusadas, ErroPortal, ErroTemporario } from '../src/portal/erros.js';
 import { Limitador } from '../src/portal/limitador.js';
 import { Sessao } from '../src/portal/sessao.js';
 import { CREDENCIAIS, json, PortalFalso } from './portal-falso.js';
@@ -80,6 +80,28 @@ describe('sessão', () => {
     const renovacao = portal.requisicoes.find((r) => r.caminho === '/api/_/auth/renovar');
     expect(renovacao?.cabecalhos.cookie).toContain('rc_rt=renovacao-valida');
     expect(renovacao?.corpo).toBe('');
+    expect(portal.quantas('/api/_/auth/sessao')).toBe(1);
+  });
+
+  it('o cookie de renovação vai só nas chamadas de autenticação, nunca nas de dados', async () => {
+    await cliente.obterJson('/api/_/v2/entregas', 'sincronizacao');
+    portal.vencerToken();
+    await cliente.obterJson('/api/_/v2/entregas', 'sincronizacao');
+
+    const comCookie = portal.requisicoes.filter((r) => r.cabecalhos.cookie !== undefined);
+    expect(comCookie.length).toBeGreaterThan(0);
+    expect(comCookie.every((r) => r.caminho.startsWith('/api/_/auth/'))).toBe(true);
+  });
+
+  it('login recusado por credencial gera erro próprio, sem tentar de novo', async () => {
+    const sessaoErrada = new Sessao({
+      baseUrl: portal.url,
+      login: CREDENCIAIS.login,
+      senha: 'senha-errada',
+      timeoutMs: 500,
+    });
+
+    await expect(sessaoErrada.garantirLogin()).rejects.toBeInstanceOf(ErroCredenciaisRecusadas);
     expect(portal.quantas('/api/_/auth/sessao')).toBe(1);
   });
 
