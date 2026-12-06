@@ -1,0 +1,38 @@
+#!/usr/bin/env sh
+# Atalhos para subir e controlar a aplicação (Linux, Mac e Git Bash).
+# Uso: ./rotacerta [up|reset|logs|down]
+
+set -e
+cd "$(dirname "$0")"
+
+if [ ! -f .env ]; then
+  echo "Arquivo .env não encontrado. Copie o .env.example para .env e preencha as credenciais."
+  exit 1
+fi
+
+case "$1" in
+  up)
+    docker compose up --build -d
+    echo "Aplicação no ar. Para acompanhar o coletor: ./rotacerta logs"
+    ;;
+  reset)
+    echo "Apagando a base e subindo do zero..."
+    docker compose down -v
+    docker compose up --build -d
+    echo "Aplicação no ar com a base vazia. Para acompanhar o coletor: ./rotacerta logs"
+    ;;
+  logs)
+    docker compose logs -f coletor
+    ;;
+  down)
+    docker compose down
+    ;;
+  *)
+    echo "Uso: ./rotacerta [up|reset|logs|down]"
+    echo "  up     sobe a aplicação"
+    echo "  reset  apaga a base e sobe do zero"
+    echo "  logs   mostra os logs do coletor ao vivo"
+    echo "  down   desliga a aplicação"
+    exit 1
+    ;;
+esac
