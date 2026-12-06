@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { processarLoteDeHistoricos } from '../src/coletor/historicos.js';
+import { VigiaDoAcesso } from '../src/coletor/acesso.js';
 import { sincronizarLista } from '../src/coletor/sincronizacao.js';
 import { criarBanco, type Banco } from '../src/db/conexao.js';
 import { aplicarMigracoes } from '../src/db/migracoes.js';
@@ -192,6 +193,68 @@ describe('sincronizarLista', () => {
     await sincronizarLista(banco, cliente);
     expect(await codigosNaBase()).toHaveLength(120);
     expect(await statusNaBase('RC0010')).toBe('entregue');
+  });
+});
+
+describe('releitura completa', () => {
+  it('ignora o cursor e pega uma alteração que o portal não refletiu em atualizado_em', async () => {
+    await sincronizarLista(banco, cliente);
+    // Mudou o status, mas o portal não mexeu em atualizado_em: a leitura incremental não vê.
+    const entrega = entregas.find((e) => e.codigo_rastreio === 'RC0005');
+    if (entrega) entrega.status = 'entregue';
+    await sincronizarLista(banco, cliente);
+    expect(await statusNaBase('RC0005')).toBe('coletada');
+    pedidosDeLista = [];
+
+    const resultado = await sincronizarLista(banco, cliente, { completa: true });
+
+    expect(resultado.entregasRecebidas).toBe(120);
+    expect(pedidosDeLista.every((p) => !p.has('atualizado_desde'))).toBe(true);
+    expect(await statusNaBase('RC0005')).toBe('entregue');
+  });
+
+  it('não faz o cursor andar para trás', async () => {
+    await sincronizarLista(banco, cliente);
+    const antes = await banco.query('SELECT valor FROM estado_sincronizacao');
+
+    await sincronizarLista(banco, cliente, { completa: true });
+
+    expect(await banco.query('SELECT valor FROM estado_sincronizacao')).toEqual(antes);
+  });
+});
+
+describe('VigiaDoAcesso', () => {
+  function vigiaComEstado(encerrado: boolean, agora: () => number = Date.now) {
+    portal.dados = (caminho) =>
+      caminho === '/api/_/conta/estado'
+        ? { encerrado, fim_em: '2026-12-08T07:00:00-03:00', envio_link: 'segredo' }
+        : {};
+    return new VigiaDoAcesso(cliente, 1000, agora);
+  }
+
+  it('avisa que o acesso acabou quando o portal diz encerrado', async () => {
+    expect(await vigiaComEstado(true).encerrou()).toBe(true);
+  });
+
+  it('só pergunta ao portal de tempos em tempos', async () => {
+    let agora = 0;
+    const vigia = vigiaComEstado(false, () => agora);
+
+    expect(await vigia.encerrou()).toBe(false);
+    agora = 500;
+    await vigia.encerrou();
+    expect(portal.quantas('/api/_/conta/estado')).toBe(1);
+
+    agora = 1500;
+    await vigia.encerrou();
+    expect(portal.quantas('/api/_/conta/estado')).toBe(2);
+  });
+
+  it('falha ao perguntar não é prova de que o acesso acabou', async () => {
+    const vigia = vigiaComEstado(false);
+    portal.forcarRespostas({ status: 200, corpo: { sem: 'campo' } });
+
+    expect(await vigia.encerrou()).toBe(false);
   });
 });
 

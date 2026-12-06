@@ -24,12 +24,22 @@ export interface ResultadoSincronizacao {
   cargaInicial: boolean;
 }
 
+export interface OpcoesSincronizacao {
+  /**
+   * Lê a lista inteira, ignorando o cursor. Rede de segurança contra uma atualização perdida
+   * (ex.: o portal alterou uma entrega sem mexer em `atualizado_em`). O cursor não anda para trás.
+   */
+  completa?: boolean;
+}
+
 export async function sincronizarLista(
   banco: Banco,
   cliente: ClientePortal,
+  opcoes: OpcoesSincronizacao = {},
 ): Promise<ResultadoSincronizacao> {
   const cursor = await lerEstado(banco, CHAVE_DO_CURSOR);
   const cargaInicial = cursor === null;
+  const desde = opcoes.completa ? null : cursor;
   // O novo cursor é a entrega mais recente vista no início da leitura: tudo o que mudar
   // depois dela tem `atualizado_em` maior e entra no próximo ciclo.
   let novoCursor = cursor;
@@ -44,7 +54,7 @@ export async function sincronizarLista(
         pagina,
         porPagina: ITENS_POR_PAGINA,
         ordenar: '-atualizado_em',
-        ...(cursor ? { atualizadoDesde: cursor } : {}),
+        ...(desde ? { atualizadoDesde: desde } : {}),
       },
       'sincronizacao',
     );
