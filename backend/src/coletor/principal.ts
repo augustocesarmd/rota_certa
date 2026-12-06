@@ -15,35 +15,30 @@ import { sincronizarLista } from './sincronizacao.js';
 // - sincronização da lista a cada 30 segundos (prioridade no limitador);
 // - fila de históricos sem parar, com as fichas que sobrarem.
 // Uma falha num ciclo é registrada e o laço continua: o coletor não cai por causa do portal.
-// Exceção: se o acesso ao portal acabou ou as credenciais foram recusadas, o coletor para
-// sozinho, porque insistir só repetiria o erro.
+// Exceção: se o acesso ao portal acabou ou as credenciais foram recusadas, o coletor fica em
+// pausa (veja VigiaDoAcesso), porque insistir só repetiria o erro.
 // A cada hora a sincronização lê a lista inteira (sem cursor), como rede de segurança.
 
 const INTERVALO_SINCRONIZACAO_MS = 30_000;
 const PAUSA_SEM_HISTORICOS_MS = 5_000;
 const PAUSA_APOS_ERRO_MS = 10_000;
+const ESPERA_EM_PAUSA_MS = 30_000;
 const PRAZO_DESLIGAMENTO_MS = 8_000;
 const INTERVALO_RELEITURA_COMPLETA_MS = 60 * 60_000;
-
-/** Para o coletor inteiro: aciona o mesmo sinal usado no desligamento. */
-interface Parada {
-  parar(motivo: string): void;
-}
 
 async function cicloDeSincronizacao(
   banco: Banco,
   cliente: ClientePortal,
   vigia: VigiaDoAcesso,
-  parada: Parada,
   sinal: AbortSignal,
 ) {
   let ultimaReleituraCompleta = Date.now();
   while (!sinal.aborted) {
     const inicio = Date.now();
     try {
-      if (await vigia.encerrou()) {
-        parada.parar('O acesso ao portal terminou; o coletor foi encerrado');
-        return;
+      if (!(await vigia.podeConsultar())) {
+        await esperar(ESPERA_EM_PAUSA_MS, sinal);
+        continue;
       }
       const completa = inicio - ultimaReleituraCompleta >= INTERVALO_RELEITURA_COMPLETA_MS;
       const resultado = await sincronizarLista(banco, cliente, { completa });
@@ -63,11 +58,8 @@ async function cicloDeSincronizacao(
             : 'Sincronização concluída',
       );
     } catch (erro) {
-      if (erro instanceof ErroCredenciaisRecusadas) {
-        parada.parar('Portal recusou as credenciais; o coletor foi encerrado');
-        return;
-      }
-      vigia.suspeitar();
+      if (erro instanceof ErroCredenciaisRecusadas) vigia.credenciaisRecusadas();
+      else vigia.suspeitar();
       registrarFalha(erro, 'Sincronização falhou; tentando de novo no próximo ciclo');
     }
     await esperar(INTERVALO_SINCRONIZACAO_MS, sinal);
@@ -77,10 +69,14 @@ async function cicloDeSincronizacao(
 async function cicloDeHistoricos(
   banco: Banco,
   cliente: ClientePortal,
-  parada: Parada,
+  vigia: VigiaDoAcesso,
   sinal: AbortSignal,
 ) {
   while (!sinal.aborted) {
+    if (vigia.emPausa) {
+      await esperar(ESPERA_EM_PAUSA_MS, sinal);
+      continue;
+    }
     try {
       const processadas = await processarLoteDeHistoricos(banco, cliente, sinal);
       if (processadas > 0) {
@@ -93,10 +89,7 @@ async function cicloDeHistoricos(
         await esperar(PAUSA_SEM_HISTORICOS_MS, sinal);
       }
     } catch (erro) {
-      if (erro instanceof ErroCredenciaisRecusadas) {
-        parada.parar('Portal recusou as credenciais; o coletor foi encerrado');
-        return;
-      }
+      if (erro instanceof ErroCredenciaisRecusadas) vigia.credenciaisRecusadas();
       registrarFalha(erro, 'Busca de históricos falhou; tentando de novo em instantes');
       await esperar(PAUSA_APOS_ERRO_MS, sinal);
     }
@@ -135,17 +128,11 @@ async function iniciarColetor(): Promise<void> {
     });
   }
 
-  const parada: Parada = {
-    parar(motivo) {
-      logger.warn(motivo);
-      desligamento.abort();
-    },
-  };
-
+  const vigia = new VigiaDoAcesso(cliente);
   logger.info({ portal: config.PORTAL_URL }, 'Coletor iniciado');
   await Promise.all([
-    cicloDeSincronizacao(banco, cliente, new VigiaDoAcesso(cliente), parada, desligamento.signal),
-    cicloDeHistoricos(banco, cliente, parada, desligamento.signal),
+    cicloDeSincronizacao(banco, cliente, vigia, desligamento.signal),
+    cicloDeHistoricos(banco, cliente, vigia, desligamento.signal),
   ]);
   await banco.end();
   logger.info('Coletor desligado');
