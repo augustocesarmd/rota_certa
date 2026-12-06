@@ -166,6 +166,32 @@ describe('PaginaEntregas', () => {
     expect(screen.getByRole('button', { name: 'Limpar filtros' })).toBeInTheDocument();
   });
 
+  it('página além da última mostra a mensagem certa, com caminho de volta à primeira', async () => {
+    const chamadas: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((endereco: string) => {
+        chamadas.push(endereco);
+        if (endereco.startsWith('/api/resumo')) return resposta(RESUMO);
+        const pagina = Number(new URL(endereco, 'http://x').searchParams.get('pagina'));
+        return resposta({
+          itens: pagina === 1 ? [item('RC1', 'ocorrencia', 'Atacado Sol')] : [],
+          pagina,
+          por_pagina: 20,
+          total: 2303,
+          total_paginas: 116,
+        });
+      }),
+    );
+    renderizar('/?pagina=500');
+
+    expect(await screen.findByText(/A página 500 não existe/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nenhuma entrega ainda/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Voltar para a primeira página' }));
+    expect(await screen.findByRole('link', { name: 'RC1' })).toBeInTheDocument();
+  });
+
   it('explica a carga inicial quando a base ainda está vazia', async () => {
     simularApi([]);
     renderizar();

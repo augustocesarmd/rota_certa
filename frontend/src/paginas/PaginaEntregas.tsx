@@ -64,6 +64,12 @@ export function PaginaEntregas() {
 
           {entregas.isPending ? (
             <EsqueletoLista />
+          ) : itens.length === 0 && (entregas.data?.total ?? 0) > 0 ? (
+            <PaginaInexistente
+              pagina={filtro.pagina}
+              totalPaginas={entregas.data?.total_paginas ?? 1}
+              aoVoltar={() => alterar({ pagina: 1 })}
+            />
           ) : itens.length === 0 ? (
             <ListaVazia filtrosAtivos={filtrosAtivos} aoLimpar={limpar} semConexao={semConexao} />
           ) : (
@@ -90,7 +96,7 @@ export function PaginaEntregas() {
             </>
           )}
 
-          {entregas.data && entregas.data.total > 0 && (
+          {entregas.data && entregas.data.total > 0 && itens.length > 0 && (
             <Paginacao
               pagina={entregas.data.pagina}
               totalPaginas={entregas.data.total_paginas}
@@ -164,6 +170,33 @@ function EsqueletoLista() {
       {Array.from({ length: 8 }, (_, n) => (
         <div key={n} className="h-12 rounded-controle bg-fundo" />
       ))}
+    </div>
+  );
+}
+
+/** O endereço pede uma página além da última (ex.: ?pagina=500): há entregas, só não nesta página. */
+function PaginaInexistente({
+  pagina,
+  totalPaginas,
+  aoVoltar,
+}: {
+  pagina: number;
+  totalPaginas: number;
+  aoVoltar: () => void;
+}) {
+  return (
+    <div className="space-y-3 p-8 text-center">
+      <p>
+        A página {pagina} não existe: a lista tem {totalPaginas}{' '}
+        {totalPaginas === 1 ? 'página' : 'páginas'}.
+      </p>
+      <button
+        type="button"
+        onClick={aoVoltar}
+        className="min-h-11 rounded-controle bg-petroleo px-4 text-white hover:bg-petroleo-claro"
+      >
+        Voltar para a primeira página
+      </button>
     </div>
   );
 }
