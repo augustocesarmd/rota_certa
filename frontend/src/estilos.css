@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+
+/* Paleta do portal RotaCerta, modernizada (ver docs/design). Cores só aqui, em um lugar. */
+@theme {
+  --color-petroleo: #0f5257;
+  --color-petroleo-claro: #1c6b70;
+  --color-petroleo-tinta: #e3eeed;
+  --color-sinal: #f28c28;
+  --color-sinal-tinta: #fdebd8;
+  --color-sinal-texto: #a3550a;
+  --color-asfalto: #1e2a2b;
+  --color-asfalto-medio: #4a5a5c;
+  --color-asfalto-suave: #7a8a8c;
+  --color-linha: #d5dedc;
+  --color-fundo: #eef2f1;
+
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --radius-cartao: 12px;
+  --radius-controle: 8px;
+  --shadow-cartao: 0 1px 2px rgb(30 42 43 / 6%), 0 1px 8px rgb(30 42 43 / 5%);
+}
+
+@layer base {
+  body {
+    background: var(--color-fundo);
+    color: var(--color-asfalto);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-petroleo);
+    outline-offset: 2px;
+  }
+}
+
+/* Destaque de 3 s numa linha que acabou de mudar. */
+@keyframes destaque-mudanca {
+  from {
+    background-color: var(--color-sinal-tinta);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.linha-destacada {
+  animation: destaque-mudanca 3s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linha-destacada {
+    animation: none;
+    background-color: var(--color-sinal-tinta);
+  }
+}
