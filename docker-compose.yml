@@ -28,7 +28,9 @@ services:
       db:
         condition: service_healthy
 
-  # Único processo que fala com o portal. Se cair, o Docker o reinicia.
+  # Único processo que fala com o portal. Se cair com erro, o Docker o reinicia.
+  # "on-failure" (e não "unless-stopped"): quando o acesso ao portal acaba, o coletor desliga
+  # sozinho com saída 0, e não deve ser religado em laço.
   coletor:
     <<: *backend
     command: ["node", "dist/coletor/principal.js"]
@@ -37,7 +39,7 @@ services:
       PORTAL_URL: ${PORTAL_URL}
       PORTAL_LOGIN: ${PORTAL_LOGIN}
       PORTAL_SENHA: ${PORTAL_SENHA}
-    restart: unless-stopped
+    restart: on-failure
     depends_on:
       migracao:
         condition: service_completed_successfully
