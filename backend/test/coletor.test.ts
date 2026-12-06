@@ -1,0 +1,216 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { processarLoteDeHistoricos } from '../src/coletor/historicos.js';
+import { sincronizarLista } from '../src/coletor/sincronizacao.js';
+import { criarBanco, type Banco } from '../src/db/conexao.js';
+import { aplicarMigracoes } from '../src/db/migracoes.js';
+import { resumirBase } from '../src/db/repositorio-entregas.js';
+import { ClientePortal } from '../src/portal/cliente-http.js';
+import { Limitador } from '../src/portal/limitador.js';
+import { Sessao } from '../src/portal/sessao.js';
+import { CREDENCIAIS, PortalFalso } from './portal-falso.js';
+
+// Testes do coletor contra o portal falso, com um conjunto de entregas que muda durante o teste.
+
+const URL_TESTE =
+  process.env.DATABASE_URL_TESTE ?? 'postgres://rotacerta:rotacerta@localhost:5432/rotacerta_teste';
+
+interface EntregaFalsa {
+  codigo_rastreio: string;
+  status: string;
+  atualizado_em: string;
+  [campo: string]: unknown;
+}
+
+let banco: Banco;
+let portal: PortalFalso;
+let cliente: ClientePortal;
+let entregas: EntregaFalsa[];
+let pedidosDeLista: URLSearchParams[];
+
+const INICIO = Date.parse('2026-12-04T10:00:00-03:00');
+const minutos = (n: number) => new Date(INICIO + n * 60_000).toISOString();
+
+function criarEntregas(quantidade: number): EntregaFalsa[] {
+  return Array.from({ length: quantidade }, (_, i) => ({
+    codigo_rastreio: `RC${String(i).padStart(4, '0')}`,
+    nota_fiscal: String(1000 + i),
+    pedido_cliente: `PED-${i}`,
+    destinatario: { nome: `Loja ${i}`, cidade: 'Maringá', uf: 'PR' },
+    origem: { cidade: 'Goiânia', uf: 'GO' },
+    peso_kg: 10,
+    volumes: 1,
+    valor_mercadoria: 100,
+    valor_frete: 10,
+    status: 'coletada',
+    previsao_entrega: '2026-12-10',
+    entregue_em: null,
+    criado_em: minutos(i),
+    atualizado_em: minutos(i),
+    ultima_ocorrencia: null,
+  }));
+}
+
+/** Imita a lista do portal: filtro por data (minuto, horário de Brasília), ordenação e paginação. */
+function responderLista(parametros: URLSearchParams) {
+  const desde = parametros.get('atualizado_desde');
+  const limite = desde ? Date.parse(`${desde}:00-03:00`) : -Infinity;
+  const porPagina = Math.min(50, Number(parametros.get('por_pagina')));
+  const pagina = Number(parametros.get('pagina'));
+  const decrescente = parametros.get('ordenar') === '-atualizado_em' ? -1 : 1;
+  const filtradas = entregas
+    .filter((e) => Date.parse(e.atualizado_em) >= limite)
+    .sort((a, b) => decrescente * (Date.parse(a.atualizado_em) - Date.parse(b.atualizado_em)));
+  return {
+    itens: filtradas.slice((pagina - 1) * porPagina, pagina * porPagina),
+    pagina,
+    por_pagina: porPagina,
+    total: filtradas.length,
+    total_paginas: Math.max(1, Math.ceil(filtradas.length / porPagina)),
+  };
+}
+
+function responder(caminho: string): unknown {
+  const url = new URL(caminho, 'http://portal');
+  if (url.pathname === '/api/_/v2/entregas') {
+    pedidosDeLista.push(url.searchParams);
+    return responderLista(url.searchParams);
+  }
+  const codigo = url.pathname.split('/').at(-1);
+  const entrega = entregas.find((e) => e.codigo_rastreio === codigo);
+  return {
+    ...entrega,
+    ocorrencias: [
+      {
+        tipo: 'entrega_registrada',
+        descricao: 'Registrada',
+        local: 'Goiânia/GO',
+        ocorrido_em: entrega?.atualizado_em,
+      },
+    ],
+  };
+}
+
+function alterar(codigo: string, status: string, minuto: number): void {
+  const entrega = entregas.find((e) => e.codigo_rastreio === codigo);
+  if (!entrega) throw new Error(`Entrega ${codigo} não existe no teste`);
+  entrega.status = status;
+  entrega.atualizado_em = minutos(minuto);
+}
+
+async function codigosNaBase(): Promise<string[]> {
+  const { rows } = await banco.query<{ codigo_rastreio: string }>(
+    'SELECT codigo_rastreio FROM entregas ORDER BY codigo_rastreio',
+  );
+  return rows.map((linha) => linha.codigo_rastreio);
+}
+
+async function statusNaBase(codigo: string): Promise<string | undefined> {
+  const { rows } = await banco.query<{ status: string }>(
+    'SELECT status FROM entregas WHERE codigo_rastreio = $1',
+    [codigo],
+  );
+  return rows[0]?.status;
+}
+
+beforeAll(async () => {
+  banco = criarBanco(URL_TESTE);
+  await banco.query('DROP TABLE IF EXISTS ocorrencias, entregas, estado_sincronizacao, migracoes');
+  await aplicarMigracoes(banco);
+});
+
+afterAll(async () => {
+  await banco.end();
+});
+
+beforeEach(async () => {
+  await banco.query('TRUNCATE entregas, ocorrencias, estado_sincronizacao');
+  entregas = criarEntregas(120);
+  pedidosDeLista = [];
+  portal = new PortalFalso();
+  portal.dados = responder;
+  await portal.iniciar();
+  cliente = new ClientePortal(
+    {
+      baseUrl: portal.url,
+      timeoutMs: 500,
+      maxFalhas: 4,
+      backoffBaseMs: 5,
+      backoffMaximoMs: 20,
+      esperaManutencaoMs: 20,
+    },
+    new Sessao({ baseUrl: portal.url, ...CREDENCIAIS, timeoutMs: 500 }),
+    new Limitador({ capacidade: 1000, intervaloRecargaMs: 1, reservaSincronizacao: 0 }),
+  );
+});
+
+afterEach(async () => {
+  await portal.parar();
+});
+
+describe('sincronizarLista', () => {
+  it('a carga inicial grava todas as entregas, página por página', async () => {
+    const resultado = await sincronizarLista(banco, cliente);
+
+    expect(resultado).toMatchObject({ cargaInicial: true, entregasRecebidas: 120, paginas: 3 });
+    expect(await codigosNaBase()).toHaveLength(120);
+    expect(pedidosDeLista.every((p) => !p.has('atualizado_desde'))).toBe(true);
+  });
+
+  it('o ciclo seguinte pede só o que mudou desde o cursor', async () => {
+    await sincronizarLista(banco, cliente);
+    alterar('RC0005', 'entregue', 500);
+    pedidosDeLista = [];
+
+    const resultado = await sincronizarLista(banco, cliente);
+
+    expect(resultado.cargaInicial).toBe(false);
+    // Cursor = entrega mais recente vista (minuto 119 = 11:59 em Brasília).
+    expect(pedidosDeLista[0]?.get('atualizado_desde')).toBe('2026-12-04T11:59');
+    expect(resultado.entregasRecebidas).toBeLessThan(5);
+    expect(await statusNaBase('RC0005')).toBe('entregue');
+  });
+
+  it('uma entrega alterada no meio da paginação não faz nenhuma outra ser pulada', async () => {
+    const dadosOriginais = portal.dados;
+    let alterou = false;
+    // Logo depois de responder a página 1, uma entrega da página 3 muda e sobe para o topo.
+    portal.dados = (caminho) => {
+      const resposta = dadosOriginais(caminho);
+      if (!alterou && caminho.includes('pagina=1&')) {
+        alterar('RC0010', 'entregue', 500);
+        alterou = true;
+      }
+      return resposta;
+    };
+
+    await sincronizarLista(banco, cliente);
+    const depoisDaCarga = await codigosNaBase();
+    // A entrega que subiu ficou para o próximo ciclo; todas as outras 119 chegaram.
+    expect(depoisDaCarga).toHaveLength(119);
+    expect(depoisDaCarga).not.toContain('RC0010');
+
+    await sincronizarLista(banco, cliente);
+    expect(await codigosNaBase()).toHaveLength(120);
+    expect(await statusNaBase('RC0010')).toBe('entregue');
+  });
+});
+
+describe('processarLoteDeHistoricos', () => {
+  it('busca o histórico das pendentes, no máximo 10 por lote', async () => {
+    await sincronizarLista(banco, cliente);
+
+    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(10);
+    expect((await resumirBase(banco)).historicosPendentes).toBe(110);
+    const { rows } = await banco.query('SELECT count(*)::int AS total FROM ocorrencias');
+    expect(rows[0]).toEqual({ total: 10 });
+  });
+
+  it('tira da fila uma entrega cujo detalhe não existe (404), sem travar as outras', async () => {
+    entregas = entregas.slice(0, 3);
+    await sincronizarLista(banco, cliente);
+    portal.forcarRespostas({ status: 404, corpo: { erro: 'nao_encontrada' } });
+
+    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(3);
+    expect((await resumirBase(banco)).historicosPendentes).toBe(0);
+  });
+});

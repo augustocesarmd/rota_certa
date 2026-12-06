@@ -195,7 +195,8 @@ describe('api do portal', () => {
     expect(pagina.entregas.map((e) => e.codigo_rastreio)).toEqual(['RC1', 'RC3']);
     expect(pagina.porPagina).toBe(50);
     const pedido = portal.requisicoes.find((r) => r.caminho.startsWith('/api/_/v2/entregas?'));
-    expect(pedido?.caminho).toContain('atualizado_desde=2026-12-04T18%3A00%3A00-03%3A00');
+    // Mesmo formato que o site manda: horário de Brasília, sem fuso e sem segundos.
+    expect(pedido?.caminho).toMatch(/atualizado_desde=2026-12-04T18%3A00$/);
   });
 
   it('busca o detalhe com o histórico', async () => {

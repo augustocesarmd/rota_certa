@@ -123,6 +123,35 @@ export async function listarPendentesDeHistorico(banco: Banco, limite: number): 
   return rows.map((linha) => linha.codigo_rastreio);
 }
 
+/**
+ * Tira uma entrega da fila de históricos sem gravar ocorrências.
+ * Usado quando o portal diz que o detalhe não existe, para não pedir de novo para sempre.
+ */
+export async function marcarHistoricoComoBuscado(banco: Banco, codigo: string): Promise<void> {
+  await banco.query(
+    'UPDATE entregas SET historico_versao = atualizado_em WHERE codigo_rastreio = $1',
+    [codigo],
+  );
+}
+
+export interface ResumoDaBase {
+  entregas: number;
+  historicosPendentes: number;
+}
+
+/** Números para os logs do coletor e para a tela: quantas entregas e quantos históricos faltam. */
+export async function resumirBase(banco: Banco): Promise<ResumoDaBase> {
+  const { rows } = await banco.query<{ entregas: string; pendentes: string }>(
+    `SELECT count(*) AS entregas,
+            count(*) FILTER (WHERE historico_versao IS NULL OR historico_versao < atualizado_em) AS pendentes
+       FROM entregas`,
+  );
+  return {
+    entregas: Number(rows[0]?.entregas ?? 0),
+    historicosPendentes: Number(rows[0]?.pendentes ?? 0),
+  };
+}
+
 export async function lerEstado(banco: Banco, chave: string): Promise<string | null> {
   const { rows } = await banco.query<{ valor: string }>(
     'SELECT valor FROM estado_sincronizacao WHERE chave = $1',

@@ -1,0 +1,73 @@
+import type { Banco } from '../db/conexao.js';
+import { gravarEstado, lerEstado, salvarEntregas } from '../db/repositorio-entregas.js';
+import { logger } from '../logger.js';
+import { listarEntregas } from '../portal/api-portal.js';
+import type { ClientePortal } from '../portal/cliente-http.js';
+
+// Sincronização da lista de entregas. A carga inicial é só a primeira sincronização (sem cursor).
+//
+// Por que ordenar por "atualizadas recentemente" (-atualizado_em):
+// uma entrega que muda durante a paginação sobe para o topo da lista, já lido.
+// As que estavam depois dela descem uma posição: no pior caso uma aparece de novo
+// (o upsert resolve), mas nenhuma é pulada. A que subiu fica para o próximo ciclo.
+
+const CHAVE_DO_CURSOR = 'cursor_atualizado_em';
+const ITENS_POR_PAGINA = 50;
+
+export interface ResultadoSincronizacao {
+  entregasRecebidas: number;
+  paginas: number;
+  cargaInicial: boolean;
+}
+
+export async function sincronizarLista(
+  banco: Banco,
+  cliente: ClientePortal,
+): Promise<ResultadoSincronizacao> {
+  const cursor = await lerEstado(banco, CHAVE_DO_CURSOR);
+  const cargaInicial = cursor === null;
+  // O novo cursor é a entrega mais recente vista no início da leitura: tudo o que mudar
+  // depois dela tem `atualizado_em` maior e entra no próximo ciclo.
+  let novoCursor = cursor;
+  let entregasRecebidas = 0;
+  let pagina = 1;
+  let totalPaginas = 1;
+
+  while (pagina <= totalPaginas) {
+    const resposta = await listarEntregas(
+      cliente,
+      {
+        pagina,
+        porPagina: ITENS_POR_PAGINA,
+        ordenar: '-atualizado_em',
+        ...(cursor ? { atualizadoDesde: cursor } : {}),
+      },
+      'sincronizacao',
+    );
+    await salvarEntregas(banco, resposta.entregas);
+
+    if (pagina === 1 && resposta.entregas[0]) {
+      novoCursor = maisRecente(novoCursor, resposta.entregas[0].atualizado_em);
+    }
+    entregasRecebidas += resposta.entregas.length;
+    // O total de páginas pode mudar enquanto lemos; vale sempre o da resposta mais recente.
+    totalPaginas = resposta.totalPaginas;
+    if (cargaInicial) {
+      logger.info(
+        { pagina, totalPaginas, entregas: entregasRecebidas },
+        'Carga inicial em andamento',
+      );
+    }
+    pagina += 1;
+  }
+
+  // O cursor só avança depois de ler tudo: se algo falhar no meio, o ciclo seguinte refaz.
+  if (novoCursor) await gravarEstado(banco, CHAVE_DO_CURSOR, novoCursor);
+  return { entregasRecebidas, paginas: pagina - 1, cargaInicial };
+}
+
+/** O cursor nunca anda para trás. */
+function maisRecente(atual: string | null, candidato: string): string {
+  if (atual === null) return candidato;
+  return Date.parse(candidato) > Date.parse(atual) ? candidato : atual;
+}

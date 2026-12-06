@@ -1,6 +1,6 @@
 x-backend: &backend
   build: ./backend
-  environment:
+  environment: &ambiente-backend
     DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
 
 services:
@@ -25,6 +25,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Único processo que fala com o portal. Se cair, o Docker o reinicia.
+  coletor:
+    <<: *backend
+    command: ["node", "dist/coletor/principal.js"]
+    environment:
+      <<: *ambiente-backend
+      PORTAL_URL: ${PORTAL_URL}
+      PORTAL_LOGIN: ${PORTAL_LOGIN}
+      PORTAL_SENHA: ${PORTAL_SENHA}
+    restart: unless-stopped
+    depends_on:
+      migracao:
+        condition: service_completed_successfully
 
 volumes:
   dados_postgres:

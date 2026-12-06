@@ -25,7 +25,7 @@ export interface FiltroLista {
   pagina: number;
   porPagina: number;
   ordenar: Ordenacao;
-  /** Data e hora com fuso (ISO 8601): só entregas alteradas a partir daí. */
+  /** Data e hora com fuso (ISO 8601): só entregas alteradas a partir daí, contando o minuto inteiro. */
   atualizadoDesde?: string;
 }
 
@@ -48,7 +48,9 @@ export async function listarEntregas(
     por_pagina: String(filtro.porPagina),
     ordenar: filtro.ordenar,
   });
-  if (filtro.atualizadoDesde) parametros.set('atualizado_desde', filtro.atualizadoDesde);
+  if (filtro.atualizadoDesde) {
+    parametros.set('atualizado_desde', paraFormatoDoFiltro(filtro.atualizadoDesde));
+  }
 
   const resposta = await cliente.obterJson(`/api/_/v2/entregas?${parametros}`, prioridade);
   const pagina = esquemaPagina.parse(resposta);
@@ -72,6 +74,25 @@ export async function buscarDetalhe(
     prioridade,
   );
   return esquemaEntregaDetalhe.parse(resposta);
+}
+
+const FORMATO_DO_FILTRO = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * Converte uma data ISO para o formato que o próprio site manda no filtro:
+ * horário de Brasília, sem fuso e sem segundos (ex.: "2026-12-04T18:30").
+ * Cortar os segundos só pode trazer entregas a mais, nunca a menos; o upsert resolve as repetidas.
+ */
+export function paraFormatoDoFiltro(dataIso: string): string {
+  return FORMATO_DO_FILTRO.format(new Date(dataIso)).replace(' ', 'T');
 }
 
 /** Um item fora do formato esperado é registrado no log e pulado, sem derrubar a página inteira. */
