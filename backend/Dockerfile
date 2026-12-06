@@ -17,6 +17,13 @@ COPY backend/tsconfig.json backend/tsconfig.build.json ./
 COPY backend/src ./src
 RUN npm run build
 
+# Etapa de testes (docker compose --profile teste): a etapa de build mais os testes e a configuração.
+FROM build AS testes
+COPY backend/vitest.config.ts ./
+COPY backend/migracoes ./migracoes
+COPY backend/test ./test
+CMD ["npx", "vitest", "run"]
+
 # Etapa 3: imagem final só com o necessário para rodar.
 FROM node:22-alpine
 WORKDIR /app

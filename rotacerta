@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Atalhos para subir e controlar a aplicação (Linux, Mac e Git Bash).
-# Uso: ./rotacerta [up|reset|logs|down]
+# Uso: ./rotacerta [up|reset|logs|down|test]
 
 set -e
 cd "$(dirname "$0")"
@@ -29,12 +29,19 @@ case "$1" in
   down)
     docker compose down
     ;;
+  test)
+    status=0
+    docker compose --profile teste run --build --rm testes || status=$?
+    docker compose --profile teste rm -sf db_teste >/dev/null 2>&1
+    exit $status
+    ;;
   *)
-    echo "Uso: ./rotacerta [up|reset|logs|down]"
+    echo "Uso: ./rotacerta [up|reset|logs|down|test]"
     echo "  up     sobe a aplicação"
     echo "  reset  apaga a base e sobe do zero"
     echo "  logs   mostra os logs do coletor ao vivo"
     echo "  down   desliga a aplicação"
+    echo "  test   roda os testes do back-end (banco de teste próprio, não toca nos dados)"
     exit 1
     ;;
 esac

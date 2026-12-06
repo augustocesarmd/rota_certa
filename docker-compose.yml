@@ -53,5 +53,31 @@ services:
       migracao:
         condition: service_completed_successfully
 
+  # Testes do back-end (perfil "teste", usado por `rotacerta test`): banco descartável, separado do real.
+  db_teste:
+    profiles: ["teste"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: teste
+      POSTGRES_PASSWORD: teste
+      POSTGRES_DB: rotacerta_teste
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teste -d rotacerta_teste"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  testes:
+    profiles: ["teste"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: testes
+    environment:
+      DATABASE_URL_TESTE: postgres://teste:teste@db_teste:5432/rotacerta_teste
+    depends_on:
+      db_teste:
+        condition: service_healthy
+
 volumes:
   dados_postgres:

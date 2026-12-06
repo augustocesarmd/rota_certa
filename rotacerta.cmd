@@ -1,6 +1,6 @@
 @echo off
 rem Atalhos para subir e controlar a aplicacao (Windows: PowerShell ou CMD).
-rem Uso: rotacerta [up^|reset^|logs^|down]
+rem Uso: rotacerta [up^|reset^|logs^|down^|test]
 
 setlocal
 cd /d "%~dp0"
@@ -14,6 +14,7 @@ if "%1"=="up" goto up
 if "%1"=="reset" goto reset
 if "%1"=="logs" goto logs
 if "%1"=="down" goto down
+if "%1"=="test" goto testes
 goto ajuda
 
 :up
@@ -38,10 +39,17 @@ exit /b 0
 docker compose down
 exit /b 0
 
+:testes
+docker compose --profile teste run --build --rm testes
+set STATUS=%ERRORLEVEL%
+docker compose --profile teste rm -sf db_teste >nul 2>&1
+exit /b %STATUS%
+
 :ajuda
-echo Uso: rotacerta [up^|reset^|logs^|down]
+echo Uso: rotacerta [up^|reset^|logs^|down^|test]
 echo   up     sobe a aplicacao
 echo   reset  apaga a base e sobe do zero
 echo   logs   mostra os logs do coletor ao vivo
 echo   down   desliga a aplicacao
+echo   test   roda os testes do back-end (banco de teste proprio, nao toca nos dados)
 exit /b 1

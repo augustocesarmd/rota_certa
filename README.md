@@ -32,3 +32,4 @@ Pré-requisito: Docker com Docker Compose.
 | `rotacerta reset` | Apaga a base e sobe do zero |
 | `rotacerta logs` | Mostra os logs do coletor ao vivo |
 | `rotacerta down` | Desliga a aplicação |
+| `rotacerta test` | Roda os testes do back-end no Docker (banco de teste próprio) |
