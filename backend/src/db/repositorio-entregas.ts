@@ -152,6 +152,9 @@ export async function resumirBase(banco: Banco): Promise<ResumoDaBase> {
   };
 }
 
+/** Chave do cursor da sincronização na tabela `estado_sincronizacao`. */
+export const CHAVE_DO_CURSOR = 'cursor_atualizado_em';
+
 export async function lerEstado(banco: Banco, chave: string): Promise<string | null> {
   const { rows } = await banco.query<{ valor: string }>(
     'SELECT valor FROM estado_sincronizacao WHERE chave = $1',

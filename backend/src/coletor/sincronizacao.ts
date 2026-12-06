@@ -1,5 +1,10 @@
 import type { Banco } from '../db/conexao.js';
-import { gravarEstado, lerEstado, salvarEntregas } from '../db/repositorio-entregas.js';
+import {
+  CHAVE_DO_CURSOR,
+  gravarEstado,
+  lerEstado,
+  salvarEntregas,
+} from '../db/repositorio-entregas.js';
 import { logger } from '../logger.js';
 import { listarEntregas } from '../portal/api-portal.js';
 import type { ClientePortal } from '../portal/cliente-http.js';
@@ -11,7 +16,6 @@ import type { ClientePortal } from '../portal/cliente-http.js';
 // As que estavam depois dela descem uma posição: no pior caso uma aparece de novo
 // (o upsert resolve), mas nenhuma é pulada. A que subiu fica para o próximo ciclo.
 
-const CHAVE_DO_CURSOR = 'cursor_atualizado_em';
 const ITENS_POR_PAGINA = 50;
 
 export interface ResultadoSincronizacao {

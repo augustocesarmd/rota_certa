@@ -1,0 +1,26 @@
+import { criarBanco } from '../db/conexao.js';
+import { logger } from '../logger.js';
+import { criarServidor } from './servidor.js';
+
+// Ponto de entrada da API.
+const PORTA = Number(process.env.PORTA ?? 3000);
+
+async function iniciarApi(): Promise<void> {
+  const banco = criarBanco();
+  const app = criarServidor(banco);
+
+  for (const sinal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(sinal, () => {
+      logger.info('Desligando a API...');
+      void app.close().then(() => banco.end());
+    });
+  }
+
+  await app.listen({ host: '0.0.0.0', port: PORTA });
+  logger.info({ porta: PORTA }, 'API no ar');
+}
+
+iniciarApi().catch((erro: unknown) => {
+  logger.fatal({ err: erro }, 'A API não conseguiu iniciar');
+  process.exitCode = 1;
+});
