@@ -1,14 +1,12 @@
 # RotaCerta: sincronização de entregas
 
-Aplicação local que se conecta ao portal da RotaCerta, guarda as entregas da empresa numa base própria e as mostra numa interface web, mantendo tudo atualizado.
-
-> Em construção. Este README será completado ao longo do desenvolvimento.
+Aplicação local que se conecta ao portal da RotaCerta (que não tem API pública), guarda as entregas da empresa numa base própria, sem duplicatas, e as mostra numa interface web, mantendo tudo atualizado.
 
 ## Como rodar
 
 Pré-requisito: Docker com Docker Compose.
 
-1. Copie o arquivo de exemplo e preencha as credenciais do portal:
+1. Copie o arquivo de exemplo e preencha as credenciais do portal (o `.env` nunca vai para o Git):
 
    ```sh
    cp .env.example .env
@@ -22,7 +20,7 @@ Pré-requisito: Docker com Docker Compose.
    | Windows (PowerShell ou CMD) | `rotacerta up` |
    | Qualquer sistema, sem atalho | `docker compose up --build -d` |
 
-3. Abra a tela em **http://localhost:8080** (a porta vem de `WEB_PORT` no `.env`). A API e a tela usam o mesmo endereço; no começo a lista se enche sozinha, conforme o coletor termina a carga inicial.
+3. Abra a tela em **http://localhost:8080** (a porta vem de `WEB_PORT` no `.env`). A API e a tela usam o mesmo endereço. Partindo de uma base vazia, a lista se enche sozinha conforme o coletor lê as páginas do portal (poucos minutos); os históricos de ocorrências chegam depois, em segundo plano (veja "Limite de requisições").
 
 ### Atalhos
 
@@ -33,3 +31,126 @@ Pré-requisito: Docker com Docker Compose.
 | `rotacerta logs` | Mostra os logs do coletor ao vivo |
 | `rotacerta down` | Desliga a aplicação |
 | `rotacerta test` | Roda os testes do back-end no Docker (banco de teste próprio) |
+
+Para os testes e o lint fora do Docker: `npm test`, `npm run lint` e `npm run typecheck` em `backend/` e em `frontend/` (os testes do back-end precisam de um PostgreSQL, em `DATABASE_URL_TESTE`).
+
+## Arquitetura
+
+```
+portal RotaCerta ──► coletor ──► PostgreSQL ◄── API ◄── tela (React)
+ (só o coletor fala com ele)       (base própria)   (só lê a base)
+```
+
+Quatro serviços no `docker-compose.yml`:
+
+| Serviço | Papel |
+| --- | --- |
+| `db` | PostgreSQL 17, com volume próprio |
+| `migracao` | Aplica as migrações SQL e termina |
+| `coletor` | Único processo que fala com o portal; sincroniza a lista e busca os históricos |
+| `api` | Fastify: serve a API de leitura e a tela já compilada, no mesmo endereço |
+
+Decisões principais:
+
+- **A tela nunca fala com o portal.** O coletor e a API são processos separados; se o portal cair, a tela continua funcionando com os dados já gravados.
+- **O portal é a fonte da verdade.** A base guarda o que o portal informa, no estado mais recente. O JSON original de cada entrega é guardado em `dados_portal` (jsonb).
+- **O mais simples que resolve.** Sem fila externa, sem cache, sem ORM: SQL direto, um módulo por responsabilidade.
+- **Tempo quase real por consulta periódica.** O portal não oferece notificação; o coletor pergunta "o que mudou?" a cada 30 s e a tela consulta a API a cada 5 s.
+
+Stack: Node.js 22 + TypeScript (strict), PostgreSQL, Fastify, Zod, pino, Vitest; tela em React 19, Vite, Tailwind e TanStack Query.
+
+## Como o portal foi descoberto
+
+Não há documentação, então o comportamento foi levantado observando o próprio site no navegador (aba Rede e código JavaScript do front-end) e depois confirmado com testes reais. O detalhamento está no documento de investigação; o resumo:
+
+- **Endpoints:** `GET /api/_/v2/entregas` (lista), `GET /api/_/v2/entregas/{codigo}` (detalhe com o histórico de ocorrências), `POST /api/_/auth/sessao|renovar|sair` e `GET /api/_/conta/estado`.
+- **Cabeçalho obrigatório:** `X-RC-Client: portal-web/3.4.1`; sem ele o portal responde 400.
+- **Lista:** paginada por número de página, com `total` e `total_paginas`; no máximo 50 itens por página (pedir 100 devolve 50); filtros `status`, `uf_destino`, `busca`, `atualizado_desde` e ordenação por `ordenar`.
+- **Formatos:** a lista e o detalhe às vezes chegam com campos renomeados (ex.: `razao_social` no lugar de `nome`) ou com campos novos; a validação tolera isso (veja "Atualizações do portal").
+- **Não existe** histórico em lote: as ocorrências só vêm uma entrega por vez, no detalhe.
+
+## Sessão
+
+O coletor imita o que o site faz:
+
+1. O **login** devolve um token de acesso curto (cerca de 3 minutos) e grava um cookie de renovação (`rc_rt`, válido por 8 horas, trocado a cada renovação).
+2. Com o token vencido, o portal responde `401 token_expirado`. O coletor chama `/auth/renovar` **uma única vez**, mesmo que várias requisições recebam o 401 ao mesmo tempo (as outras esperam a mesma renovação), e repete o pedido.
+3. O cookie de renovação só é enviado às chamadas de `/api/_/auth`, como o navegador faz (`Path=/api/_/auth`). As requisições de dados levam só o token.
+4. Se a renovação for recusada, faz login completo de novo. Se o portal recusar até a sessão recém-criada, desiste depois de 3 trocas seguidas, para não entrar em laço infinito.
+5. **Login recusado por credencial (401/403)** não é repetido: o coletor registra o motivo e desliga.
+6. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. Quando `encerrado` é verdadeiro (o acesso acaba em 08/12/2026 às 07:00), ele para sozinho em vez de insistir.
+
+Senha, token e cookie nunca vão para o log.
+
+## Limite de requisições
+
+O portal limita as requisições e responde `429` com `Retry-After` quando o limite é estourado. Na investigação, o limite se comportou como um **balde de fichas**: rajada de até 20 e reposição de 1 ficha a cada 3 s (cerca de 20 por minuto), compartilhado entre a lista e o detalhe.
+
+- Toda requisição pede uma ficha ao `Limitador` antes de sair; o coletor não estoura o limite de propósito.
+- O `x-ratelimit-remaining` de cada resposta ajusta a contagem local (vale o menor valor).
+- Se mesmo assim vier um `429`, o limitador pausa o tempo do `Retry-After`.
+- **Prioridade:** a sincronização da lista tem fichas reservadas; os históricos usam o que sobrar. A lista nunca fica esperando atrás da fila de históricos.
+- Consequência: do zero, a lista (cerca de 2.400 entregas, 48 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **2 h 30**. Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso e o detalhe da entrega aparece sem ocorrências.
+- Uma observação não explicada: o navegador chegou a mostrar `x-ratelimit-remaining: 38`, acima dos 20 da investigação. Pode ser outro balde ou outro limite; por segurança o coletor continua usando o valor conservador (20), e nos logs não houve nenhum `429`.
+
+## Falhas do portal
+
+O portal é instável de propósito: devolve `500`, `502` e `503` aleatórios, respostas lentas e janelas de manutenção. Toda requisição passa pelo mesmo cliente HTTP, que:
+
+- aplica **timeout** (15 s) em toda chamada;
+- faz **retry com backoff exponencial e jitter** (1 s, 2 s, 4 s... até 30 s) em `500`, `502`, `503`, `504`, falha de rede e JSON inválido; depois de 6 falhas seguidas desiste daquela requisição, e o ciclo seguinte tenta de novo;
+- diferencia o `503` **em HTML** (manutenção programada: espera 30 s e tenta de novo, sem contar como falha) do `503` **em JSON** (instabilidade momentânea: backoff normal);
+- trata `404` e outros erros definitivos como definitivos: registra e segue para a próxima entrega, sem travar a fila.
+
+Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O coletor não cai por causa do portal; se o processo morrer com erro, o Docker o reinicia (`restart: on-failure`). Quando o coletor desliga de propósito (fim do acesso), o Docker não o religa.
+
+## Duplicatas e atualizações
+
+- **Chave:** `codigo_rastreio`. A gravação é um `upsert` (`INSERT ... ON CONFLICT DO UPDATE`), então ler a mesma entrega várias vezes nunca duplica.
+- **Dado antigo não sobrescreve dado novo:** o `upsert` só atualiza quando o `atualizado_em` recebido é igual ou mais novo que o da base.
+- **Sincronização incremental:** depois da carga inicial, o coletor guarda um cursor (a entrega mais recente já vista) e pede só o que mudou desde ele (`atualizado_desde`), ordenando por `-atualizado_em`. Essa ordem é proposital: uma entrega alterada durante a leitura sobe para o topo e, no pior caso, uma outra aparece de novo (o `upsert` resolve); com a ordem crescente, uma entrega seria pulada. Um teste cobre exatamente esse caso.
+- **O cursor só avança depois de ler todas as páginas**, e nunca anda para trás. Se algo falhar no meio, o ciclo seguinte refaz.
+- **Releitura completa a cada hora**, sem cursor, como rede de segurança caso o portal altere uma entrega sem mexer em `atualizado_em`.
+- **Histórico:** cada entrega guarda a versão do histórico já buscada. Se a entrega muda, ela volta para a fila e o histórico é refeito (as ocorrências são trocadas numa transação).
+- **Desligamento limpo** (`rotacerta down` ou Ctrl+C): termina o ciclo em andamento e fecha o banco; se uma espera longa travar, sai em até 8 s.
+
+## Atualizações do portal (campos novos)
+
+- A validação com Zod exige só o essencial (código de rastreio, status, data de atualização) e **aceita campos desconhecidos** sem quebrar.
+- Uma tabela de sinônimos entende os nomes alternativos já vistos (`razao_social`, `previsao` etc.).
+- Campos que o código não conhece ficam em `outros_campos` e aparecem no detalhe da tela; o JSON original completo fica em `dados_portal`. Nada é descartado.
+
+## A tela
+
+- Lista com filtro por status, busca por texto e paginação, tudo na URL (o link guarda os filtros e a página).
+- Painel de detalhe com a linha do tempo de ocorrências, mais recente primeiro; abre também por link direto (`/entregas/{codigo}`).
+- Atualiza sozinha a cada 5 s: a linha que mudou fica destacada por 3 s, e o indicador no topo mostra a última sincronização.
+- Mostra o que está acontecendo: carga inicial em andamento, progresso dos históricos, perda de conexão com o servidor (mantendo os dados na tela), página que não existe.
+- Layout em cartões no celular, foco e teclado tratados no painel de detalhe.
+
+## Testes
+
+- **Back-end (63):** controle de limite, renovação de sessão (inclusive a renovação única e o cookie só nas chamadas de autenticação), cliente HTTP contra um portal falso (429, 500/502/503, manutenção em HTML, timeout), sincronização (carga inicial, incremental, entrega alterada no meio da leitura, releitura completa), vigia do acesso, repositório e API.
+- **Tela (45):** componentes e páginas com a API simulada.
+- O portal falso (`backend/test/portal-falso.ts`) imita as regras descobertas, para testar falhas sem gastar requisições do portal real.
+
+## O que ficou de fora
+
+- **Entregas apagadas no portal:** o coletor só vê o que o portal ainda lista; se uma entrega deixar de existir lá, ela continua na base. A releitura completa a cada hora poderia detectar isso (comparar a lista com a base), mas não foi implementado.
+- **Atalho do Windows (`rotacerta.cmd`) não foi testado em uma máquina Windows.** Os comandos são os mesmos do atalho Linux; o caminho sem atalho (`docker compose up --build -d`) funciona em qualquer sistema.
+- **Sem autenticação na tela e na API.** É uma aplicação local, pensada para rodar na máquina de quem a usa.
+- **Sem métricas nem alertas:** só logs estruturados (pino).
+- **Carga do zero lenta nos históricos** (cerca de 2 h 30), por causa do limite do portal.
+
+## O que eu faria com mais tempo
+
+- Detectar entregas removidas do portal e marcá-las, em vez de apagá-las.
+- Pular a busca do histórico das entregas já entregues e sem mudança, para encurtar a carga do zero.
+- Buscar o histórico sob demanda quando alguém abre o detalhe de uma entrega ainda sem ocorrências (com prioridade acima da fila).
+- Um endpoint de saúde do coletor (última sincronização, fila de históricos, últimos erros) e alertas simples.
+- Testes de ponta a ponta com o navegador e teste automatizado do atalho do Windows.
+- Atualização por eventos na tela (SSE) em vez de consulta a cada 5 s.
+
+## Documentos do projeto
+
+O raciocínio completo está em documentos separados (investigação do portal, documentação do código, decisões de design e diário de uso de IA). As regras de código do repositório estão em [`CLAUDE.md`](CLAUDE.md).
