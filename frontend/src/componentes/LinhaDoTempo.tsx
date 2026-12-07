@@ -1,7 +1,7 @@
 import type { Ocorrencia } from '../api/esquemas';
 import { formatarDataHora } from '../util/formatar';
 
-/** Histórico vertical, da ocorrência mais recente para a mais antiga. */
+/** Histórico vertical, da ocorrência mais recente para a mais antiga: tipo, descrição, local e data. */
 export function LinhaDoTempo({ ocorrencias }: { ocorrencias: Ocorrencia[] }) {
   const maisRecentesPrimeiro = [...ocorrencias].reverse();
   return (
@@ -20,6 +20,11 @@ export function LinhaDoTempo({ ocorrencias }: { ocorrencias: Ocorrencia[] }) {
             <time dateTime={ocorrencia.ocorrido_em} className="font-mono">
               {formatarDataHora(ocorrencia.ocorrido_em)}
             </time>
+            {ocorrencia.descricao && ocorrencia.tipo ? (
+              <span className="ml-2 rounded bg-fundo px-1.5 py-0.5 font-mono">
+                {ocorrencia.tipo}
+              </span>
+            ) : null}
           </p>
         </li>
       ))}

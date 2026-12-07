@@ -25,7 +25,11 @@ export function PaginaEntregas() {
 
   const entregas = useEntregas(filtro);
   const resumo = useResumo();
-  const destacados = useDestaque(entregas.data?.itens, JSON.stringify(filtro));
+  const destacados = useDestaque(
+    entregas.data?.itens,
+    JSON.stringify(filtro),
+    entregas.isPlaceholderData,
+  );
 
   const semConexao = (entregas.isError || resumo.isError) && !entregas.isPending;
   const itens = entregas.data?.itens ?? [];

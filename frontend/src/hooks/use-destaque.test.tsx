@@ -66,4 +66,20 @@ describe('useDestaque', () => {
     rerender({ itens: [entrega('Z', '2026-12-06T11:00:00Z')], chave: 'pagina2' });
     expect(result.current.size).toBe(0);
   });
+
+  it('não destaca nada ao trocar de filtro enquanto a lista antiga aparece como provisória', () => {
+    const { result, rerender } = renderHook(
+      ({ itens, chave, provisoria }) => useDestaque(itens, chave, provisoria),
+      { initialProps: { itens: inicial, chave: 'todas', provisoria: false } },
+    );
+    // A tela continua mostrando a lista do filtro anterior até a nova chegar.
+    rerender({ itens: inicial, chave: 'ocorrencia', provisoria: true });
+    rerender({
+      itens: [entrega('Z', '2026-12-06T11:00:00Z')],
+      chave: 'ocorrencia',
+      provisoria: false,
+    });
+
+    expect(result.current.size).toBe(0);
+  });
 });
