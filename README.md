@@ -16,21 +16,22 @@ Pré-requisito: Docker com Docker Compose.
 
    | Sistema | Comando |
    | --- | --- |
-   | Linux, Mac ou Git Bash | `./rotacerta up` |
-   | Windows (PowerShell ou CMD) | `rotacerta up` |
+   | Linux, Mac ou Git Bash (Windows) | `./rotacerta up` |
    | Qualquer sistema, sem atalho | `docker compose up --build -d` |
 
 3. Abra a tela em **http://localhost:8080** (a porta vem de `WEB_PORT` no `.env`). A API e a tela usam o mesmo endereço. Partindo de uma base vazia, a lista se enche sozinha conforme o coletor lê as páginas do portal (poucos minutos); os históricos de ocorrências chegam depois, em segundo plano (veja "Limite de requisições").
 
 ### Atalhos
 
-| Comando | O que faz |
-| --- | --- |
-| `rotacerta up` | Sobe a aplicação |
-| `rotacerta reset` | Apaga a base e sobe do zero |
-| `rotacerta logs` | Mostra os logs do coletor ao vivo |
-| `rotacerta down` | Desliga a aplicação |
-| `rotacerta test` | Roda os testes do back-end no Docker (banco de teste próprio) |
+O script `rotacerta` só junta comandos do Docker Compose. Sem ele (no PowerShell, por exemplo), rode o comando equivalente:
+
+| Atalho | Comando equivalente | O que faz |
+| --- | --- | --- |
+| `./rotacerta up` | `docker compose up --build -d` | Sobe a aplicação, mantendo a base |
+| `./rotacerta reset` | `docker compose down -v` e depois `docker compose up --build -d` | Apaga a base e sobe do zero |
+| `./rotacerta logs` | `docker compose logs -f coletor` | Mostra os logs do coletor ao vivo |
+| `./rotacerta down` | `docker compose down` | Desliga a aplicação, mantendo a base |
+| `./rotacerta test` | `docker compose --profile teste run --build --rm testes` | Roda os testes do back-end num banco de teste próprio |
 
 Para os testes e o lint fora do Docker: `npm test`, `npm run lint` e `npm run typecheck` em `backend/` e em `frontend/` (os testes do back-end precisam de um PostgreSQL, em `DATABASE_URL_TESTE`).
 
@@ -139,7 +140,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 ## O que ficou de fora
 
 - **Entregas apagadas no portal:** o coletor só vê o que o portal ainda lista; se uma entrega deixar de existir lá, ela continua na base. A releitura completa a cada hora poderia detectar isso (comparar a lista com a base), mas não foi implementado.
-- **Atalho do Windows (`rotacerta.cmd`) não foi testado em uma máquina Windows.** Os comandos são os mesmos do atalho Linux; o caminho sem atalho (`docker compose up --build -d`) funciona em qualquer sistema.
+- **Testado só no Linux.** No Windows, o atalho roda pelo Git Bash; no PowerShell ou no CMD, os comandos equivalentes do Docker Compose (tabela de atalhos) fazem o mesmo.
 - **Sem autenticação na tela e na API.** É uma aplicação local, pensada para rodar na máquina de quem a usa.
 - **Sem métricas nem alertas:** só logs estruturados (pino).
 - **Carga do zero lenta nos históricos** (cerca de 3h30 com o limite de 20 por minuto), por causa do limite do portal.
@@ -149,5 +150,5 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - Detectar entregas removidas do portal e marcá-las, em vez de apagá-las.
 - Pular a busca do histórico das entregas já entregues e sem mudança, para encurtar a carga do zero.
 - Um endpoint de saúde do coletor (última sincronização, fila de históricos, últimos erros) e alertas simples.
-- Testes de ponta a ponta com o navegador e teste automatizado do atalho do Windows.
+- Testes de ponta a ponta com o navegador.
 - Atualização por eventos na tela (SSE) em vez de consulta a cada 5 s.

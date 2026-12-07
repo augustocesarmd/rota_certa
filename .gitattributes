@@ -1,6 +1,2 @@
 # Normaliza quebras de linha para LF no repositório.
 * text=auto eol=lf
-
-# Scripts do Windows precisam de CRLF.
-*.cmd text eol=crlf
-*.bat text eol=crlf
