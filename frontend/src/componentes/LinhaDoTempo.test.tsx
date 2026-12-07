@@ -22,9 +22,11 @@ describe('LinhaDoTempo', () => {
     render(<LinhaDoTempo ocorrencias={ocorrencias} />);
 
     const itens = screen.getAllByRole('listitem');
-    expect(itens[0]).toHaveTextContent('Avaria identificada na carga');
-    expect(within(itens[0]).getByText('avaria')).toBeInTheDocument();
-    expect(itens[0]).toHaveTextContent('Juazeiro do Norte/CE');
-    expect(within(itens[1]).getByText('coleta_realizada')).toBeInTheDocument();
+    expect(itens).toHaveLength(2);
+    const [maisRecente, maisAntiga] = itens as [HTMLElement, HTMLElement];
+    expect(maisRecente).toHaveTextContent('Avaria identificada na carga');
+    expect(within(maisRecente).getByText('avaria')).toBeInTheDocument();
+    expect(maisRecente).toHaveTextContent('Juazeiro do Norte/CE');
+    expect(within(maisAntiga).getByText('coleta_realizada')).toBeInTheDocument();
   });
 });
