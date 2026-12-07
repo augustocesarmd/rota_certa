@@ -81,7 +81,7 @@ describe('Limitador', () => {
 
   it('confia na contagem do portal quando ela é menor que a local', async () => {
     const limitador = limitadorDoPortal();
-    limitador.registrarRestantes(0);
+    limitador.registrarEstado({ restantes: 0 });
 
     const pedido = pedir(limitador, 'sincronizacao');
     await vi.advanceTimersByTimeAsync(2900);
@@ -89,5 +89,61 @@ describe('Limitador', () => {
 
     await vi.advanceTimersByTimeAsync(100);
     expect(pedido()).toBe(true);
+  });
+
+  it('nunca sobe as fichas pela contagem do portal (requisições em andamento)', async () => {
+    const limitador = limitadorDoPortal();
+    await gastar(limitador, 20);
+    limitador.registrarEstado({ restantes: 20 });
+
+    const pedido = pedir(limitador, 'sincronizacao');
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(pedido()).toBe(false);
+  });
+
+  it('adota um limite maior informado pelo portal', async () => {
+    const limitador = limitadorDoPortal();
+    await gastar(limitador, 20);
+    limitador.registrarEstado({ limite: 40, restantes: 0, segundosAteEncher: 120 });
+
+    // Mesmo ritmo (3 s por ficha), mas o balde agora guarda até 40.
+    await vi.advanceTimersByTimeAsync(40 * 3000);
+    await gastar(limitador, 40);
+    const pedido = pedir(limitador, 'sincronizacao');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pedido()).toBe(false);
+  });
+
+  it('adota um ritmo de reposição mais rápido medido pelos cabeçalhos', async () => {
+    const limitador = limitadorDoPortal();
+    await gastar(limitador, 20);
+    // Faltam 20 fichas e o balde enche em 20 s: 1 ficha por segundo.
+    limitador.registrarEstado({ limite: 20, restantes: 0, segundosAteEncher: 20 });
+
+    const pedido = pedir(limitador, 'sincronizacao');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pedido()).toBe(true);
+  });
+
+  it('adota um limite menor imediatamente', async () => {
+    const limitador = limitadorDoPortal();
+    limitador.registrarEstado({ limite: 5, restantes: 5, segundosAteEncher: 0 });
+
+    // Mesmo depois de um minuto parado, o balde só guarda 5 fichas.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await gastar(limitador, 5);
+    const pedido = pedir(limitador, 'sincronizacao');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pedido()).toBe(false);
+  });
+
+  it('ignora um ritmo absurdo (cabeçalho estranho não dispara o coletor)', async () => {
+    const limitador = limitadorDoPortal();
+    await gastar(limitador, 20);
+    limitador.registrarEstado({ limite: 20, restantes: 0, segundosAteEncher: 0.001 });
+
+    const pedido = pedir(limitador, 'sincronizacao');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(pedido()).toBe(false);
   });
 });

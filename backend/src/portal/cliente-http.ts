@@ -1,7 +1,7 @@
 import { logger } from '../logger.js';
 import { esperar } from '../util/esperar.js';
 import { ErroPortal, ErroTemporario, eStatusTemporario } from './erros.js';
-import type { Limitador, Prioridade } from './limitador.js';
+import type { EstadoDoLimite, Limitador, Prioridade } from './limitador.js';
 import type { Sessao } from './sessao.js';
 
 // Toda requisição ao portal passa por aqui. Para cada uma:
@@ -119,10 +119,7 @@ export class ClientePortal {
       throw new ErroTemporario(motivo);
     }
 
-    const restantes = Number(resposta.headers.get('x-ratelimit-remaining'));
-    if (resposta.headers.has('x-ratelimit-remaining') && Number.isFinite(restantes)) {
-      this.limitador.registrarRestantes(restantes);
-    }
+    this.limitador.registrarEstado(lerEstadoDoLimite(resposta.headers));
     return resposta;
   }
 
@@ -179,6 +176,23 @@ async function interpretarResposta(resposta: Response): Promise<Desfecho> {
   const motivo = `status ${resposta.status}${codigoDoErro ? ` (${codigoDoErro})` : ''}`;
   if (eStatusTemporario(resposta.status)) return { tipo: 'temporario', motivo };
   return { tipo: 'definitivo', status: resposta.status, motivo };
+}
+
+/** Lê os cabeçalhos de limite; um cabeçalho ausente ou que não é número fica de fora. */
+export function lerEstadoDoLimite(cabecalhos: Headers): EstadoDoLimite {
+  const numero = (nome: string) => {
+    const texto = cabecalhos.get(nome);
+    const valor = texto === null ? Number.NaN : Number(texto);
+    return Number.isFinite(valor) ? valor : undefined;
+  };
+  const estado: EstadoDoLimite = {};
+  const limite = numero('x-ratelimit-limit');
+  const restantes = numero('x-ratelimit-remaining');
+  const segundosAteEncher = numero('x-ratelimit-reset');
+  if (limite !== undefined) estado.limite = limite;
+  if (restantes !== undefined) estado.restantes = restantes;
+  if (segundosAteEncher !== undefined) estado.segundosAteEncher = segundosAteEncher;
+  return estado;
 }
 
 /** Lê o campo `erro` do corpo `{ "erro": "...", "mensagem": "..." }`, se houver. */
