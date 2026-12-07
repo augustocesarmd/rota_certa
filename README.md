@@ -55,7 +55,7 @@ Decisões principais:
 - **A tela nunca fala com o portal.** O coletor e a API são processos separados; se o portal cair, a tela continua funcionando com os dados já gravados.
 - **O portal é a fonte da verdade.** A base guarda o que o portal informa, no estado mais recente. O JSON original de cada entrega é guardado em `dados_portal` (jsonb).
 - **O mais simples que resolve.** Sem fila externa, sem cache, sem ORM: SQL direto, um módulo por responsabilidade.
-- **Tempo quase real por consulta periódica.** O portal não oferece notificação; o coletor pergunta "o que mudou?" a cada 30 s e a tela consulta a API a cada 5 s.
+- **Tempo quase real por consulta periódica.** O portal não oferece notificação; o coletor pergunta "o que mudou?" a cada 10 s e a tela consulta a API a cada 5 s: uma mudança no portal aparece na tela em até ~15 s.
 
 Stack: Node.js 22 + TypeScript (strict), PostgreSQL, Fastify, Zod, pino, Vitest; tela em React 19, Vite, Tailwind e TanStack Query.
 
@@ -90,7 +90,7 @@ O portal limita as requisições e responde `429` com `Retry-After` quando o lim
 - O `x-ratelimit-remaining` de cada resposta ajusta a contagem local (vale o menor valor).
 - Se mesmo assim vier um `429`, o limitador pausa o tempo do `Retry-After`.
 - **Prioridade:** a sincronização da lista tem fichas reservadas; os históricos usam o que sobrar. A lista nunca fica esperando atrás da fila de históricos.
-- Consequência: do zero, a lista (cerca de 2.400 entregas, 48 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **2 h 30**. Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso. **Abrir o detalhe de uma entrega sem histórico passa essa entrega na frente da fila:** a API deixa um pedido de prioridade no banco (a API nunca fala com o portal) e o coletor a busca em seguida; o detalhe mostra "buscando o histórico" e se completa sozinho em alguns segundos.
+- Consequência: do zero, a lista (cerca de 2.800 entregas, 56 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **3 horas**, porque a sincronização a cada 10 s usa parte das fichas. Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso. **Abrir o detalhe de uma entrega sem histórico passa essa entrega na frente da fila:** a API deixa um pedido de prioridade no banco (a API nunca fala com o portal) e o coletor a busca em seguida; o detalhe mostra "buscando o histórico" e se completa sozinho em alguns segundos.
 - Uma observação não explicada: o navegador chegou a mostrar `x-ratelimit-remaining: 38`, acima dos 20 da investigação. Pode ser outro balde ou outro limite; por segurança o coletor continua usando o valor conservador (20), e nos logs não houve nenhum `429`.
 
 ## Falhas do portal
@@ -124,7 +124,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 
 - Lista com filtro por status, busca por texto e paginação, tudo na URL (o link guarda os filtros e a página).
 - Painel de detalhe com a linha do tempo de ocorrências, mais recente primeiro; abre também por link direto (`/entregas/{codigo}`).
-- Atualiza sozinha a cada 5 s: a linha que mudou fica destacada por 3 s, e o indicador no topo mostra a última sincronização.
+- Atualiza sozinha a cada 5 s, inclusive com a aba escondida (janela coberta ou minimizada): a linha que mudou fica destacada por 3 s, e o indicador no topo mostra a última sincronização, ou "Carga inicial: recebendo entregas do portal" enquanto a primeira carga não termina.
 - Mostra o que está acontecendo: carga inicial em andamento, progresso dos históricos, perda de conexão com o servidor (mantendo os dados na tela), página que não existe.
 - Layout em cartões no celular, foco e teclado tratados no painel de detalhe.
 
@@ -140,7 +140,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - **Atalho do Windows (`rotacerta.cmd`) não foi testado em uma máquina Windows.** Os comandos são os mesmos do atalho Linux; o caminho sem atalho (`docker compose up --build -d`) funciona em qualquer sistema.
 - **Sem autenticação na tela e na API.** É uma aplicação local, pensada para rodar na máquina de quem a usa.
 - **Sem métricas nem alertas:** só logs estruturados (pino).
-- **Carga do zero lenta nos históricos** (cerca de 2 h 30), por causa do limite do portal.
+- **Carga do zero lenta nos históricos** (cerca de 3 horas), por causa do limite do portal.
 
 ## O que eu faria com mais tempo
 

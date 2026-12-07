@@ -61,13 +61,16 @@ function resposta(corpo: unknown, status = 200) {
 }
 
 /** Portal falso da nossa API: responde às três rotas e guarda os endereços chamados. */
-function simularApi(entregas = [item('RC1', 'ocorrencia', 'Atacado Sol')]) {
+function simularApi(
+  entregas = [item('RC1', 'ocorrencia', 'Atacado Sol')],
+  resumo: object = RESUMO,
+) {
   const chamadas: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn((endereco: string) => {
       chamadas.push(endereco);
-      if (endereco.startsWith('/api/resumo')) return resposta(RESUMO);
+      if (endereco.startsWith('/api/resumo')) return resposta(resumo);
       if (endereco === '/api/entregas/RC1') return resposta(DETALHE);
       if (endereco.startsWith('/api/entregas/'))
         return resposta({ erro: 'entrega_nao_encontrada' }, 404);
@@ -196,6 +199,14 @@ describe('PaginaEntregas', () => {
     simularApi([]);
     renderizar();
     expect(await screen.findByText(/O coletor está fazendo a carga inicial/)).toBeInTheDocument();
+  });
+
+  it('durante a carga inicial, mostra que as entregas estão chegando', async () => {
+    simularApi(undefined, { ...RESUMO, ultima_sincronizacao: null });
+    renderizar();
+    expect(
+      await screen.findByText('Carga inicial: recebendo entregas do portal'),
+    ).toBeInTheDocument();
   });
 
   it('mantém os dados na tela e avisa quando a API sai do ar', async () => {

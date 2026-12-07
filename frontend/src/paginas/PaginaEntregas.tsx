@@ -32,7 +32,10 @@ export function PaginaEntregas() {
 
   return (
     <div className="min-h-dvh">
-      <BarraSuperior ultimaSincronizacao={resumo.data?.ultima_sincronizacao ?? null} />
+      <BarraSuperior
+        ultimaSincronizacao={resumo.data?.ultima_sincronizacao ?? null}
+        ultimaGravacao={resumo.data?.ultima_gravacao ?? null}
+      />
 
       {(entregas.isError || resumo.isError) && (
         <p role="alert" className="bg-sinal-tinta px-4 py-2 text-center text-sm text-sinal-texto">

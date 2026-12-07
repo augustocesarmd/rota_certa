@@ -12,14 +12,16 @@ import { processarLoteDeHistoricos } from './historicos.js';
 import { sincronizarLista } from './sincronizacao.js';
 
 // Ponto de entrada do coletor: dois laços independentes rodando ao mesmo tempo.
-// - sincronização da lista a cada 30 segundos (prioridade no limitador);
+// - sincronização da lista a cada 10 segundos (prioridade no limitador);
 // - fila de históricos sem parar, com as fichas que sobrarem.
 // Uma falha num ciclo é registrada e o laço continua: o coletor não cai por causa do portal.
 // Exceção: se o acesso ao portal acabou ou as credenciais foram recusadas, o coletor fica em
 // pausa (veja VigiaDoAcesso), porque insistir só repetiria o erro.
 // A cada hora a sincronização lê a lista inteira (sem cursor), como rede de segurança.
 
-const INTERVALO_SINCRONIZACAO_MS = 30_000;
+// 10 s: uma mudança no portal chega à tela em até ~15 s. Custa ~6 requisições por minuto das ~20
+// permitidas; o resto vai para os históricos (e o pedido de prioridade da tela passa na frente).
+const INTERVALO_SINCRONIZACAO_MS = 10_000;
 const PAUSA_SEM_HISTORICOS_MS = 5_000;
 const PAUSA_APOS_ERRO_MS = 10_000;
 const ESPERA_EM_PAUSA_MS = 30_000;
