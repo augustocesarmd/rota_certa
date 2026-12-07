@@ -8,8 +8,8 @@ import { Limitador } from '../portal/limitador.js';
 import { Sessao } from '../portal/sessao.js';
 import { esperar } from '../util/esperar.js';
 import { VigiaDoAcesso } from './acesso.js';
-import { processarLoteDeHistoricos } from './historicos.js';
-import { sincronizarLista } from './sincronizacao.js';
+import { processarProximoHistorico } from './historicos.js';
+import { precisaReleituraCompleta, sincronizarLista } from './sincronizacao.js';
 
 // Ponto de entrada do coletor: dois laços independentes rodando ao mesmo tempo.
 // - sincronização da lista a cada 10 segundos (prioridade no limitador);
@@ -17,7 +17,8 @@ import { sincronizarLista } from './sincronizacao.js';
 // Uma falha num ciclo é registrada e o laço continua: o coletor não cai por causa do portal.
 // Exceção: se o acesso ao portal acabou ou as credenciais foram recusadas, o coletor fica em
 // pausa (veja VigiaDoAcesso), porque insistir só repetiria o erro.
-// A cada hora a sincronização lê a lista inteira (sem cursor), como rede de segurança.
+// A cada hora a sincronização lê a lista inteira (sem cursor), como rede de segurança,
+// mas só quando a fila de históricos está quase vazia (veja precisaReleituraCompleta).
 
 // 10 s: uma mudança no portal chega à tela em até ~15 s. Custa ~6 requisições por minuto das ~20
 // permitidas; o resto vai para os históricos (e o pedido de prioridade da tela passa na frente).
@@ -26,7 +27,8 @@ const PAUSA_SEM_HISTORICOS_MS = 5_000;
 const PAUSA_APOS_ERRO_MS = 10_000;
 const ESPERA_EM_PAUSA_MS = 30_000;
 const PRAZO_DESLIGAMENTO_MS = 8_000;
-const INTERVALO_RELEITURA_COMPLETA_MS = 60 * 60_000;
+/** Registra o progresso dos históricos a cada tantas entregas, para o log não virar ruído. */
+const HISTORICOS_POR_REGISTRO = 10;
 
 async function cicloDeSincronizacao(
   banco: Banco,
@@ -35,6 +37,7 @@ async function cicloDeSincronizacao(
   sinal: AbortSignal,
 ) {
   let ultimaReleituraCompleta = Date.now();
+  let historicosPendentes = Number.POSITIVE_INFINITY;
   while (!sinal.aborted) {
     const inicio = Date.now();
     try {
@@ -42,10 +45,14 @@ async function cicloDeSincronizacao(
         await esperar(ESPERA_EM_PAUSA_MS, sinal);
         continue;
       }
-      const completa = inicio - ultimaReleituraCompleta >= INTERVALO_RELEITURA_COMPLETA_MS;
+      const completa = precisaReleituraCompleta(
+        inicio - ultimaReleituraCompleta,
+        historicosPendentes,
+      );
       const resultado = await sincronizarLista(banco, cliente, { completa });
       if (completa) ultimaReleituraCompleta = inicio;
       const resumo = await resumirBase(banco);
+      historicosPendentes = resumo.historicosPendentes;
       logger.info(
         {
           recebidas: resultado.entregasRecebidas,
@@ -74,22 +81,24 @@ async function cicloDeHistoricos(
   vigia: VigiaDoAcesso,
   sinal: AbortSignal,
 ) {
+  let processadas = 0;
   while (!sinal.aborted) {
     if (vigia.emPausa) {
       await esperar(ESPERA_EM_PAUSA_MS, sinal);
       continue;
     }
     try {
-      const processadas = await processarLoteDeHistoricos(banco, cliente, sinal);
-      if (processadas > 0) {
+      const processou = await processarProximoHistorico(banco, cliente);
+      if (processou) processadas += 1;
+      if (processadas >= HISTORICOS_POR_REGISTRO || (!processou && processadas > 0)) {
         const resumo = await resumirBase(banco);
         logger.info(
           { processadas, pendentes: resumo.historicosPendentes },
           'Históricos atualizados',
         );
-      } else {
-        await esperar(PAUSA_SEM_HISTORICOS_MS, sinal);
+        processadas = 0;
       }
+      if (!processou) await esperar(PAUSA_SEM_HISTORICOS_MS, sinal);
     } catch (erro) {
       if (erro instanceof ErroCredenciaisRecusadas) vigia.credenciaisRecusadas();
       registrarFalha(erro, 'Busca de históricos falhou; tentando de novo em instantes');

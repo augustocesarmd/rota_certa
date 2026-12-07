@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { processarLoteDeHistoricos } from '../src/coletor/historicos.js';
+import { processarProximoHistorico } from '../src/coletor/historicos.js';
 import { VigiaDoAcesso } from '../src/coletor/acesso.js';
-import { sincronizarLista } from '../src/coletor/sincronizacao.js';
+import {
+  INTERVALO_RELEITURA_COMPLETA_MS,
+  precisaReleituraCompleta,
+  sincronizarLista,
+} from '../src/coletor/sincronizacao.js';
 import { criarBanco, type Banco } from '../src/db/conexao.js';
 import { aplicarMigracoes } from '../src/db/migracoes.js';
 import { consultarEntrega } from '../src/db/consultas-entregas.js';
@@ -224,6 +228,17 @@ describe('releitura completa', () => {
   });
 });
 
+describe('precisaReleituraCompleta', () => {
+  it('relê a cada hora quando a fila de históricos está quase vazia', () => {
+    expect(precisaReleituraCompleta(INTERVALO_RELEITURA_COMPLETA_MS, 0)).toBe(true);
+    expect(precisaReleituraCompleta(INTERVALO_RELEITURA_COMPLETA_MS - 1, 0)).toBe(false);
+  });
+
+  it('espera enquanto a base ainda está sendo montada (fila grande)', () => {
+    expect(precisaReleituraCompleta(2 * INTERVALO_RELEITURA_COMPLETA_MS, 2_000)).toBe(false);
+  });
+});
+
 describe('VigiaDoAcesso', () => {
   function vigiaComEstado(encerrado: boolean, agora: () => number = Date.now) {
     portal.dados = (caminho) =>
@@ -297,23 +312,33 @@ describe('formato alternativo do portal (visto no portal real em 06/12)', () => 
   });
 });
 
-describe('processarLoteDeHistoricos', () => {
+/** Esvazia a fila de históricos e devolve quantas entregas foram processadas. */
+async function processarFila(): Promise<number> {
+  let processadas = 0;
+  while (await processarProximoHistorico(banco, cliente)) processadas += 1;
+  return processadas;
+}
+
+describe('processarProximoHistorico', () => {
   it('um detalhe em formato inesperado não trava a fila', async () => {
     entregas = entregas.slice(0, 3);
     await sincronizarLista(banco, cliente);
     portal.forcarRespostas({ status: 200, corpo: { codigo_rastreio: 'RC0000' } });
 
-    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(3);
+    expect(await processarFila()).toBe(3);
     expect((await resumirBase(banco)).historicosPendentes).toBe(0);
   });
 
-  it('busca o histórico das pendentes, no máximo 3 por lote', async () => {
+  it('busca o histórico de uma entrega por vez e avisa quando a fila acaba', async () => {
     await sincronizarLista(banco, cliente);
 
-    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(3);
-    expect((await resumirBase(banco)).historicosPendentes).toBe(117);
+    expect(await processarProximoHistorico(banco, cliente)).toBe(true);
+    expect((await resumirBase(banco)).historicosPendentes).toBe(119);
     const { rows } = await banco.query('SELECT count(*)::int AS total FROM ocorrencias');
-    expect(rows[0]).toEqual({ total: 3 });
+    expect(rows[0]).toEqual({ total: 1 });
+
+    await processarFila();
+    expect(await processarProximoHistorico(banco, cliente)).toBe(false);
   });
 
   it('uma entrega aberta na tela passa na frente da fila', async () => {
@@ -321,12 +346,12 @@ describe('processarLoteDeHistoricos', () => {
     // RC0000 é a mais antiga: sozinha, seria a última da fila.
     await consultarEntrega(banco, 'RC0000');
 
-    await processarLoteDeHistoricos(banco, cliente);
+    await processarProximoHistorico(banco, cliente);
 
     const { rows } = await banco.query<{ codigo_rastreio: string }>(
       'SELECT DISTINCT codigo_rastreio FROM ocorrencias',
     );
-    expect(rows.map((linha) => linha.codigo_rastreio)).toContain('RC0000');
+    expect(rows.map((linha) => linha.codigo_rastreio)).toEqual(['RC0000']);
   });
 
   it('tira da fila uma entrega cujo detalhe não existe (404), sem travar as outras', async () => {
@@ -334,7 +359,7 @@ describe('processarLoteDeHistoricos', () => {
     await sincronizarLista(banco, cliente);
     portal.forcarRespostas({ status: 404, corpo: { erro: 'nao_encontrada' } });
 
-    expect(await processarLoteDeHistoricos(banco, cliente)).toBe(3);
+    expect(await processarFila()).toBe(3);
     expect((await resumirBase(banco)).historicosPendentes).toBe(0);
   });
 });

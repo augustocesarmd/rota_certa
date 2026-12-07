@@ -24,6 +24,25 @@ export interface ResultadoSincronizacao {
   cargaInicial: boolean;
 }
 
+export const INTERVALO_RELEITURA_COMPLETA_MS = 60 * 60_000;
+/** Com mais históricos que isto na fila, a releitura espera: a base ainda está sendo montada. */
+export const FILA_MAXIMA_PARA_RELEITURA = 20;
+
+/**
+ * Decide se este ciclo lê a lista inteira. Logo depois de uma carga do zero os dados acabaram
+ * de chegar e a releitura não acharia nada, mas gastaria ~1 requisição por página, tirando
+ * tempo dos históricos. Por isso ela espera a fila de históricos baixar.
+ */
+export function precisaReleituraCompleta(
+  msDesdeAUltima: number,
+  historicosPendentes: number,
+): boolean {
+  return (
+    msDesdeAUltima >= INTERVALO_RELEITURA_COMPLETA_MS &&
+    historicosPendentes <= FILA_MAXIMA_PARA_RELEITURA
+  );
+}
+
 export interface OpcoesSincronizacao {
   /**
    * Lê a lista inteira, ignorando o cursor. Rede de segurança contra uma atualização perdida

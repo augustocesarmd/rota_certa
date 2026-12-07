@@ -11,25 +11,18 @@ import { ErroPortal, ErroTemporario } from '../portal/erros.js';
 
 // Fase 2: busca o histórico das entregas da fila, uma de cada vez,
 // no ritmo que o limitador permitir (o histórico tem a menor prioridade).
+// A fila é consultada de novo antes de cada entrega: um pedido de prioridade (detalhe aberto
+// na tela) é atendido na requisição seguinte. A consulta é local e custa quase nada.
 
-// Lote pequeno: um pedido de prioridade (detalhe aberto na tela) espera, no máximo, o lote atual.
-const TAMANHO_DO_LOTE = 3;
-
-/** Processa um lote da fila de históricos. Devolve quantas entregas foram processadas. */
-export async function processarLoteDeHistoricos(
+/** Busca o histórico da próxima entrega da fila. Devolve false se a fila estiver vazia. */
+export async function processarProximoHistorico(
   banco: Banco,
   cliente: ClientePortal,
-  sinal?: AbortSignal,
-): Promise<number> {
-  const codigos = await listarPendentesDeHistorico(banco, TAMANHO_DO_LOTE);
-  let processadas = 0;
-
-  for (const codigo of codigos) {
-    if (sinal?.aborted) break;
-    await buscarHistorico(banco, cliente, codigo);
-    processadas += 1;
-  }
-  return processadas;
+): Promise<boolean> {
+  const [codigo] = await listarPendentesDeHistorico(banco, 1);
+  if (!codigo) return false;
+  await buscarHistorico(banco, cliente, codigo);
+  return true;
 }
 
 async function buscarHistorico(
