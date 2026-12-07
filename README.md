@@ -80,7 +80,7 @@ O coletor imita o que o site faz, com uma diferença (item 3):
 4. O cookie de renovação só é enviado às chamadas de `/api/_/auth`, como o navegador faz (`Path=/api/_/auth`). As requisições de dados levam só o token.
 5. Se a renovação for recusada, faz login completo de novo. Se o portal recusar até a sessão recém-criada, desiste depois de 3 trocas seguidas, para não entrar em laço infinito.
 6. **Login recusado por credencial (401/403)** não é repetido em laço: o coletor registra o motivo e entra em pausa.
-7. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. Quando `encerrado` é verdadeiro (o acesso acaba em 08/12/2026 às 07:00), ele entra em **pausa** em vez de insistir, e retoma sozinho se o acesso for reaberto (ex.: para a demonstração).
+7. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. O prazo não fica fixo no código: o portal informa o fim do acesso (`fim_em`), que pode mudar, como já aconteceu quando o prazo foi estendido. Quando `encerrado` é verdadeiro, o coletor entra em **pausa** em vez de insistir, e retoma sozinho se o acesso for reaberto (ex.: para a demonstração).
 
 Senha, token e cookie nunca vão para o log.
 
