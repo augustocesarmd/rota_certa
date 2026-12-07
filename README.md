@@ -151,7 +151,3 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - Um endpoint de saúde do coletor (última sincronização, fila de históricos, últimos erros) e alertas simples.
 - Testes de ponta a ponta com o navegador e teste automatizado do atalho do Windows.
 - Atualização por eventos na tela (SSE) em vez de consulta a cada 5 s.
-
-## Documentos do projeto
-
-O raciocínio completo está em documentos separados (investigação do portal, documentação do código, decisões de design e diário de uso de IA). As regras de código do repositório estão em [`CLAUDE.md`](CLAUDE.md).
