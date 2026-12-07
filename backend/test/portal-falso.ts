@@ -35,6 +35,8 @@ export class PortalFalso {
   private tokenValido: string | null = null;
   private numeroDoToken = 0;
   renovacaoAceita = true;
+  /** Validade do token em segundos, informada em `expira_em`. Nula: uma data já passada. */
+  validadeDoTokenS: number | null = null;
   dados: (caminho: string) => unknown = () => ({ ok: true });
 
   private readonly servidor = createServer((requisicao, resposta) => {
@@ -121,7 +123,13 @@ export class PortalFalso {
     this.tokenValido = `token-${this.numeroDoToken}`;
     return json(
       200,
-      { access_token: this.tokenValido, expira_em: '2026-12-04T18:46:53-03:00' },
+      {
+        access_token: this.tokenValido,
+        expira_em:
+          this.validadeDoTokenS === null
+            ? '2026-12-04T18:46:53-03:00'
+            : new Date(Date.now() + this.validadeDoTokenS * 1000).toISOString(),
+      },
       cabecalhos,
     );
   }

@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buscarDetalhe, listarEntregas } from '../src/portal/api-portal.js';
-import { ClientePortal } from '../src/portal/cliente-http.js';
+import { ClientePortal, lerEstadoDoLimite } from '../src/portal/cliente-http.js';
 import { ErroCredenciaisRecusadas, ErroPortal, ErroTemporario } from '../src/portal/erros.js';
 import { Limitador } from '../src/portal/limitador.js';
-import { Sessao } from '../src/portal/sessao.js';
+import { calcularVencimento, Sessao } from '../src/portal/sessao.js';
 import { CREDENCIAIS, json, PortalFalso } from './portal-falso.js';
 
 let portal: PortalFalso;
@@ -238,5 +238,78 @@ describe('api do portal', () => {
 
     expect(detalhe.ocorrencias).toHaveLength(1);
     expect(portal.requisicoes.at(-1)?.caminho).toBe('/api/_/v2/entregas/RC1');
+  });
+});
+
+describe('lerEstadoDoLimite', () => {
+  it('lê os três cabeçalhos de limite como números', () => {
+    const cabecalhos = new Headers({
+      'x-ratelimit-limit': '40',
+      'x-ratelimit-remaining': '38',
+      'x-ratelimit-reset': '6',
+    });
+    expect(lerEstadoDoLimite(cabecalhos)).toEqual({
+      limite: 40,
+      restantes: 38,
+      segundosAteEncher: 6,
+    });
+  });
+
+  it('deixa de fora o que faltar ou não for número', () => {
+    const cabecalhos = new Headers({ 'x-ratelimit-limit': 'muito', 'x-ratelimit-remaining': '3' });
+    expect(lerEstadoDoLimite(cabecalhos)).toEqual({ restantes: 3 });
+  });
+});
+
+describe('renovação antecipada do token', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('renova antes de vencer, sem gastar uma requisição com 401', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    portal.validadeDoTokenS = 60;
+    await cliente.obterJson('/api/_/v2/entregas', 'sincronizacao');
+
+    vi.setSystemTime(Date.now() + 50_000); // faltam 10 s: menos que a folga de 15 s
+    await cliente.obterJson('/api/_/v2/entregas', 'sincronizacao');
+
+    expect(portal.requisicoes.map((r) => r.caminho)).toEqual([
+      '/api/_/auth/sessao',
+      '/api/_/v2/entregas',
+      '/api/_/auth/renovar',
+      '/api/_/v2/entregas',
+    ]);
+  });
+
+  it('não renova enquanto o token ainda tem folga', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    portal.validadeDoTokenS = 60;
+    await cliente.obterJson('/api/_/v2/entregas', 'sincronizacao');
+
+    vi.setSystemTime(Date.now() + 30_000);
+    await cliente.obterJson('/api/_/v2/entregas', 'sincronizacao');
+
+    expect(portal.quantas('/api/_/auth/renovar')).toBe(0);
+  });
+});
+
+describe('calcularVencimento', () => {
+  it('mede a validade pela hora do portal, não pelo relógio local', () => {
+    const agoraNoPortal = new Date(Date.now() - 3_600_000); // portal uma hora "atrasado"
+    const expira = new Date(agoraNoPortal.getTime() + 180_000).toISOString();
+
+    const vencimento = calcularVencimento(expira, agoraNoPortal.toUTCString());
+
+    expect(vencimento).not.toBeNull();
+    expect(Math.abs((vencimento ?? 0) - (Date.now() + 180_000))).toBeLessThan(1_000);
+  });
+
+  it('ignora validade ausente, ilegível, vencida ou curta demais', () => {
+    const agora = new Date().toUTCString();
+    expect(calcularVencimento(undefined, agora)).toBeNull();
+    expect(calcularVencimento('amanhã', agora)).toBeNull();
+    expect(calcularVencimento('2026-01-01T00:00:00Z', agora)).toBeNull();
+    expect(calcularVencimento(new Date(Date.now() + 20_000).toISOString(), agora)).toBeNull();
   });
 });

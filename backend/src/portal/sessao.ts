@@ -13,11 +13,19 @@ import {
 // - se até a renovação falhar, faz login completo outra vez.
 // O cookie de renovação (rc_rt, válido por 8 horas e trocado a cada renovação) tem
 // Path=/api/_/auth: como o navegador faz, só o mandamos nas chamadas de autenticação.
+// Diferente do site, o token é renovado um pouco antes de vencer (o portal informa `expira_em`):
+// esperar o 401 gastaria uma requisição do limite a cada ~3 minutos. O 401 continua tratado.
 
 /** O portal recusa requisições sem este cabeçalho (erro 400 "cliente_nao_suportado"). */
 export const IDENTIFICACAO_DO_CLIENTE = 'portal-web/3.4.1';
 
-const esquemaToken = z.looseObject({ access_token: z.string().min(1) });
+const esquemaToken = z.looseObject({
+  access_token: z.string().min(1),
+  expira_em: z.string().optional(),
+});
+
+/** Renova quando faltar isto para o token vencer. */
+const FOLGA_RENOVACAO_MS = 15_000;
 
 export interface OpcoesSessao {
   baseUrl: string;
@@ -34,6 +42,8 @@ interface CookieGuardado {
 
 export class Sessao {
   private token: string | null = null;
+  /** Quando o token vence, no relógio local (nulo: o portal não informou). */
+  private venceEm: number | null = null;
   private readonly cookies = new Map<string, CookieGuardado>();
   private renovacaoEmAndamento: Promise<void> | null = null;
 
@@ -53,8 +63,23 @@ export class Sessao {
     return cabecalhos;
   }
 
+  /** Garante um token válido: faz login se não houver e renova se estiver para vencer. */
   async garantirLogin(): Promise<void> {
-    if (!this.token) await this.obterNovoToken();
+    if (!this.token) {
+      await this.obterNovoToken();
+      return;
+    }
+    if (this.venceEm === null || Date.now() < this.venceEm - FOLGA_RENOVACAO_MS) return;
+    try {
+      await this.obterNovoToken();
+    } catch (erro) {
+      // O token atual ainda vale alguns segundos; se vencer, o 401 leva a uma nova tentativa.
+      if (!(erro instanceof ErroTemporario)) throw erro;
+      logger.warn(
+        { motivo: erro.message },
+        'Renovação antecipada falhou; seguindo com o token atual',
+      );
+    }
   }
 
   /**
@@ -69,6 +94,7 @@ export class Sessao {
   /** Descarta tudo e faz login completo (ex.: 401 que não é de token expirado). */
   async entrarDeNovo(): Promise<void> {
     this.token = null;
+    this.venceEm = null;
     this.cookies.clear();
     await this.obterNovoToken();
   }
@@ -101,7 +127,7 @@ export class Sessao {
       );
       return false;
     }
-    this.token = esquemaToken.parse(await resposta.json()).access_token;
+    await this.guardarToken(resposta);
     logger.info('Sessão renovada');
     return true;
   }
@@ -119,8 +145,14 @@ export class Sessao {
       }
       throw new ErroPortal(mensagem, resposta.status);
     }
-    this.token = esquemaToken.parse(await resposta.json()).access_token;
+    await this.guardarToken(resposta);
     logger.info('Login no portal feito');
+  }
+
+  private async guardarToken(resposta: Response): Promise<void> {
+    const dados = esquemaToken.parse(await resposta.json());
+    this.token = dados.access_token;
+    this.venceEm = calcularVencimento(dados.expira_em, resposta.headers.get('date'));
   }
 
   private async enviar(caminho: string, corpo?: object): Promise<Response> {
@@ -170,4 +202,18 @@ export class Sessao {
       });
     }
   }
+}
+
+/**
+ * Converte o `expira_em` do portal para o relógio local. A validade é medida contra a hora do
+ * próprio portal (cabeçalho Date), para não depender de os dois relógios estarem acertados.
+ * Validade ausente, ilegível ou curta demais: nulo (fica valendo só a renovação pelo 401).
+ */
+export function calcularVencimento(expiraEm: string | undefined, dataDoPortal: string | null) {
+  if (!expiraEm) return null;
+  const vencimento = Date.parse(expiraEm);
+  const agoraNoPortal = dataDoPortal ? Date.parse(dataDoPortal) : Date.now();
+  const validadeMs = vencimento - (Number.isNaN(agoraNoPortal) ? Date.now() : agoraNoPortal);
+  if (Number.isNaN(validadeMs) || validadeMs <= 2 * FOLGA_RENOVACAO_MS) return null;
+  return Date.now() + validadeMs;
 }
