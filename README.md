@@ -71,14 +71,15 @@ Não há documentação, então o comportamento foi levantado observando o próp
 
 ## Sessão
 
-O coletor imita o que o site faz:
+O coletor imita o que o site faz, com uma diferença (item 3):
 
 1. O **login** devolve um token de acesso curto (cerca de 3 minutos) e grava um cookie de renovação (`rc_rt`, válido por 8 horas, trocado a cada renovação).
 2. Com o token vencido, o portal responde `401 token_expirado`. O coletor chama `/auth/renovar` **uma única vez**, mesmo que várias requisições recebam o 401 ao mesmo tempo (as outras esperam a mesma renovação), e repete o pedido.
-3. O cookie de renovação só é enviado às chamadas de `/api/_/auth`, como o navegador faz (`Path=/api/_/auth`). As requisições de dados levam só o token.
-4. Se a renovação for recusada, faz login completo de novo. Se o portal recusar até a sessão recém-criada, desiste depois de 3 trocas seguidas, para não entrar em laço infinito.
-5. **Login recusado por credencial (401/403)** não é repetido em laço: o coletor registra o motivo e entra em pausa.
-6. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. Quando `encerrado` é verdadeiro (o acesso acaba em 08/12/2026 às 07:00), ele entra em **pausa** em vez de insistir, e retoma sozinho se o acesso for reaberto (ex.: para a demonstração).
+3. **Renovação antecipada:** o login e a renovação informam quando o token vence (`expira_em`). O coletor renova uns 15 s antes, em vez de esperar o 401: esperar gastaria uma requisição do limite a cada ~3 minutos. A validade é medida pela hora do próprio portal (cabeçalho `Date`), para não depender de os relógios estarem acertados. O tratamento do 401 continua como rede de segurança.
+4. O cookie de renovação só é enviado às chamadas de `/api/_/auth`, como o navegador faz (`Path=/api/_/auth`). As requisições de dados levam só o token.
+5. Se a renovação for recusada, faz login completo de novo. Se o portal recusar até a sessão recém-criada, desiste depois de 3 trocas seguidas, para não entrar em laço infinito.
+6. **Login recusado por credencial (401/403)** não é repetido em laço: o coletor registra o motivo e entra em pausa.
+7. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. Quando `encerrado` é verdadeiro (o acesso acaba em 08/12/2026 às 07:00), ele entra em **pausa** em vez de insistir, e retoma sozinho se o acesso for reaberto (ex.: para a demonstração).
 
 Senha, token e cookie nunca vão para o log.
 
@@ -87,11 +88,12 @@ Senha, token e cookie nunca vão para o log.
 O portal limita as requisições e responde `429` com `Retry-After` quando o limite é estourado. Na investigação, o limite se comportou como um **balde de fichas**: rajada de até 20 e reposição de 1 ficha a cada 3 s (cerca de 20 por minuto), compartilhado entre a lista e o detalhe.
 
 - Toda requisição pede uma ficha ao `Limitador` antes de sair; o coletor não estoura o limite de propósito.
-- O `x-ratelimit-remaining` de cada resposta ajusta a contagem local (vale o menor valor).
+- **O balde local aprende com o portal.** Toda resposta traz `x-ratelimit-limit` (tamanho do balde), `x-ratelimit-remaining` (fichas que restam) e `x-ratelimit-reset` (segundos até encher). O coletor adota o tamanho informado e calcula o ritmo de reposição (segundos até encher ÷ fichas que faltam). Se o portal mudar o limite, para mais ou para menos, o coletor se ajusta na resposta seguinte e registra no log ("Portal mudou o tamanho do limite").
+- A contagem do portal só **baixa** as fichas locais, nunca sobe. O portal pode contar requisições que não passaram pelo coletor (o navegador aberto), e as requisições em andamento já saíram do balde local, mas ainda não da conta dele.
 - Se mesmo assim vier um `429`, o limitador pausa o tempo do `Retry-After`.
 - **Prioridade:** a sincronização da lista tem fichas reservadas; os históricos usam o que sobrar. A lista nunca fica esperando atrás da fila de históricos.
-- Consequência: do zero, a lista (cerca de 2.800 entregas, 56 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **3 horas**, porque a sincronização a cada 10 s usa parte das fichas. Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso. **Abrir o detalhe de uma entrega sem histórico passa essa entrega na frente da fila:** a API deixa um pedido de prioridade no banco (a API nunca fala com o portal) e o coletor a busca em seguida; o detalhe mostra "buscando o histórico" e se completa sozinho em alguns segundos.
-- Uma observação não explicada: o navegador chegou a mostrar `x-ratelimit-remaining: 38`, acima dos 20 da investigação. Pode ser outro balde ou outro limite; por segurança o coletor continua usando o valor conservador (20), e nos logs não houve nenhum `429`.
+- Consequência: do zero, a lista (cerca de 2.800 entregas, 56 páginas) é lida em poucos minutos, mas buscar o histórico de cada entrega (uma requisição por entrega) leva cerca de **3h30** com o limite medido (20 por minuto): a sincronização a cada 10 s usa ~6 por minuto e sobram ~14 para os históricos. Se o portal permitir mais, o coletor aproveita sozinho (veja acima). Isso é imposto pelo limite do portal, não pelo código. Enquanto os históricos não chegam, a tela mostra o progresso. **Abrir o detalhe de uma entrega sem histórico passa essa entrega na frente da fila:** a API deixa um pedido de prioridade no banco (a API nunca fala com o portal) e o coletor a busca na requisição seguinte (a fila é consultada antes de cada entrega); o detalhe mostra "buscando o histórico" e se completa sozinho em alguns segundos.
+- Uma observação não explicada: o navegador chegou a mostrar `x-ratelimit-remaining: 38`, acima dos 20 da investigação. Pode ser outro balde ou um limite maior; como o balde local agora segue o `x-ratelimit-limit`, o coletor usa o limite que o portal informar, e o log mostra quando ele muda.
 
 ## Falhas do portal
 
@@ -110,7 +112,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - **Dado antigo não sobrescreve dado novo:** o `upsert` só atualiza quando o `atualizado_em` recebido é igual ou mais novo que o da base.
 - **Sincronização incremental:** depois da carga inicial, o coletor guarda um cursor (a entrega mais recente já vista) e pede só o que mudou desde ele (`atualizado_desde`), ordenando por `-atualizado_em`. Essa ordem é proposital: uma entrega alterada durante a leitura sobe para o topo e, no pior caso, uma outra aparece de novo (o `upsert` resolve); com a ordem crescente, uma entrega seria pulada. Um teste cobre exatamente esse caso.
 - **O cursor só avança depois de ler todas as páginas**, e nunca anda para trás. Se algo falhar no meio, o ciclo seguinte refaz.
-- **Releitura completa a cada hora**, sem cursor, como rede de segurança caso o portal altere uma entrega sem mexer em `atualizado_em`.
+- **Releitura completa a cada hora**, sem cursor, como rede de segurança caso o portal altere uma entrega sem mexer em `atualizado_em`. Ela espera a fila de históricos baixar (20 ou menos): logo depois de uma carga do zero os dados acabaram de chegar, e ler ~56 páginas não acharia nada, só tiraria tempo dos históricos.
 - **Histórico:** cada entrega guarda a versão do histórico já buscada. Se a entrega muda, ela volta para a fila e o histórico é refeito (as ocorrências são trocadas numa transação).
 - **Desligamento limpo** (`rotacerta down` ou Ctrl+C): termina o ciclo em andamento e fecha o banco; se uma espera longa travar, sai em até 8 s.
 
@@ -130,8 +132,8 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 
 ## Testes
 
-- **Back-end (65):** controle de limite, renovação de sessão (inclusive a renovação única e o cookie só nas chamadas de autenticação), cliente HTTP contra um portal falso (429, 500/502/503, manutenção em HTML, timeout), sincronização (carga inicial, incremental, entrega alterada no meio da leitura, releitura completa), vigia do acesso, repositório e API.
-- **Tela (45):** componentes e páginas com a API simulada.
+- **Back-end (78):** controle de limite (inclusive o ajuste pelo tamanho e ritmo informados pelo portal), renovação antecipada do token, renovação de sessão (inclusive a renovação única e o cookie só nas chamadas de autenticação), cliente HTTP contra um portal falso (429, 500/502/503, manutenção em HTML, timeout), sincronização (carga inicial, incremental, entrega alterada no meio da leitura, releitura completa), vigia do acesso, repositório e API.
+- **Tela (46):** componentes e páginas com a API simulada.
 - O portal falso (`backend/test/portal-falso.ts`) imita as regras descobertas, para testar falhas sem gastar requisições do portal real.
 
 ## O que ficou de fora
@@ -140,7 +142,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - **Atalho do Windows (`rotacerta.cmd`) não foi testado em uma máquina Windows.** Os comandos são os mesmos do atalho Linux; o caminho sem atalho (`docker compose up --build -d`) funciona em qualquer sistema.
 - **Sem autenticação na tela e na API.** É uma aplicação local, pensada para rodar na máquina de quem a usa.
 - **Sem métricas nem alertas:** só logs estruturados (pino).
-- **Carga do zero lenta nos históricos** (cerca de 3 horas), por causa do limite do portal.
+- **Carga do zero lenta nos históricos** (cerca de 3h30 com o limite de 20 por minuto), por causa do limite do portal.
 
 ## O que eu faria com mais tempo
 
