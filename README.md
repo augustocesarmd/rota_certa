@@ -92,7 +92,7 @@ Senha, token e cookie nunca vão para o log.
 
 O portal limita as requisições e responde `429` com `Retry-After` quando o limite é estourado. Na investigação, o limite se comportou como um **balde de fichas**: rajada de até 20 e reposição de 1 ficha a cada 3 s (cerca de 20 por minuto), compartilhado entre a lista e o detalhe.
 
-- Toda requisição pede uma ficha ao `Limitador` antes de sair; o coletor não estoura o limite de propósito.
+- Toda requisição de dados (lista, detalhe e estado da conta) pede uma ficha ao `Limitador` antes de sair; o coletor não estoura o limite de propósito. Login e renovação da sessão ficam de fora: são cerca de 1 chamada a cada 3 minutos, e o balde se corrige pelo `x-ratelimit-remaining` da resposta seguinte.
 - **O balde local aprende com o portal.** Toda resposta traz `x-ratelimit-limit` (tamanho do balde), `x-ratelimit-remaining` (fichas que restam) e `x-ratelimit-reset` (segundos até encher). O coletor adota o tamanho informado e calcula o ritmo de reposição (segundos até encher ÷ fichas que faltam). Se o portal mudar o limite, para mais ou para menos, o coletor se ajusta na resposta seguinte e registra no log ("Portal mudou o tamanho do limite: de 20 para 40...").
 - A contagem do portal só **baixa** as fichas locais, nunca sobe. O portal pode contar requisições que não passaram pelo coletor (o navegador aberto), e as requisições em andamento já saíram do balde local, mas ainda não da conta dele.
 - Se mesmo assim vier um `429`, o limitador pausa o tempo do `Retry-After`.
@@ -102,7 +102,7 @@ O portal limita as requisições e responde `429` com `Retry-After` quando o lim
 
 ## Falhas do portal
 
-O portal é instável de propósito: devolve `500`, `502` e `503` aleatórios, respostas lentas e janelas de manutenção. Toda requisição passa pelo mesmo cliente HTTP, que:
+O portal é instável de propósito: devolve `500`, `502` e `503` aleatórios, respostas lentas e janelas de manutenção. Toda requisição de dados passa pelo mesmo cliente HTTP, que:
 
 - aplica **timeout** (15 s) em toda chamada;
 - faz **retry com backoff exponencial e jitter** (1 s, 2 s, 4 s... até 30 s) em `500`, `502`, `503`, `504`, falha de rede e JSON inválido; depois de 6 falhas seguidas desiste daquela requisição, e o ciclo seguinte tenta de novo;
@@ -166,4 +166,5 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - Pular a busca do histórico das entregas já entregues e sem mudança, para encurtar a carga do zero.
 - Um endpoint de saúde do coletor (última sincronização, fila de históricos, últimos erros) e alertas simples.
 - Testes de ponta a ponta com o navegador.
+- Passar também o login e a renovação da sessão pelo limitador (hoje têm timeout e nova tentativa próprios, mas não pegam ficha).
 - Atualização por eventos na tela (SSE) em vez de consulta a cada 5 s.
