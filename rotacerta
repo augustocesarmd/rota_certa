@@ -13,15 +13,26 @@ fi
 case "$1" in
   up)
     docker compose up --build -d
-    echo "Aplicação no ar. Tela em http://localhost:8080 (porta WEB_PORT do .env)."
+    echo "Aplicação no ar. Tela em http://localhost:8080 (ou na porta WEB_PORT do .env)."
     echo "Para acompanhar o coletor: ./rotacerta logs"
     ;;
   reset)
-    echo "Apagando a base e subindo do zero..."
+    porta=$(grep -E '^WEB_PORT=' .env | cut -d= -f2 | tr -d '[:space:]')
+    porta=${porta:-8080}
+    echo "Apagando a base..."
     docker compose down -v
-    docker compose up --build -d
-    echo "Aplicação no ar com a base vazia. Tela em http://localhost:8080 (porta WEB_PORT do .env)."
-    echo "Para acompanhar o coletor: ./rotacerta logs"
+    # Sobe tudo menos o coletor: a tela abre com a base vazia, e a carga só começa
+    # quando alguém confirmar (assim dá para ver a base zerada e os dados chegando).
+    echo "Subindo banco, migrações e API, com o coletor ainda desligado..."
+    docker compose up --build -d db migracao api
+    total=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from entregas"' | tr -d '[:space:]')
+    echo "Base vazia confirmada: $total entregas. Tela em http://localhost:$porta"
+    if [ -t 0 ]; then
+      printf "Pressione Enter para ligar o coletor e começar a carga inicial... "
+      read -r _
+    fi
+    docker compose up --build -d coletor
+    echo "Coletor ligado: a carga inicial começou. Para acompanhar: ./rotacerta logs"
     ;;
   logs)
     docker compose logs -f coletor
@@ -38,7 +49,7 @@ case "$1" in
   *)
     echo "Uso: ./rotacerta [up|reset|logs|down|test]"
     echo "  up     sobe a aplicação"
-    echo "  reset  apaga a base e sobe do zero"
+    echo "  reset  apaga a base, mostra a tela vazia e liga o coletor depois do Enter"
     echo "  logs   mostra os logs do coletor ao vivo"
     echo "  down   desliga a aplicação"
     echo "  test   roda os testes do back-end (banco de teste próprio, não toca nos dados)"
