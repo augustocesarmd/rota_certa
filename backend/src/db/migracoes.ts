@@ -29,6 +29,6 @@ export async function aplicarMigracoes(banco: Banco, pasta = PASTA_MIGRACOES): P
       await cliente.query(sql);
       await cliente.query('INSERT INTO migracoes (nome) VALUES ($1)', [arquivo]);
     });
-    logger.info({ arquivo }, 'Migração aplicada');
+    logger.info({ arquivo }, 'Migração aplicada: tabela criada ou atualizada');
   }
 }

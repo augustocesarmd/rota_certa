@@ -50,7 +50,7 @@ export class VigiaDoAcesso {
     this.proximaChecagemEm = this.agora() + this.intervaloMs;
     this.mudarPausa(
       true,
-      'Portal recusou as credenciais; coletor em pausa, tentando de novo a cada 5 minutos',
+      'O portal recusou o usuário ou a senha do .env; coletor em pausa, sem insistir, tentando de novo a cada 5 minutos',
     );
   }
 
@@ -62,17 +62,20 @@ export class VigiaDoAcesso {
       this.proximaChecagemEm = this.agora() + this.intervaloMs;
       if (!conta.encerrado) {
         this.mudarPausa(false, '');
-        logger.info({ fimEm: conta.fimEm }, 'Acesso ao portal em vigor');
+        logger.info(
+          { fimEm: conta.fimEm },
+          'Acesso ao portal em vigor: o coletor segue normalmente',
+        );
       } else if (await this.dadosRespondem()) {
         this.mudarPausa(false, '');
         logger.warn(
           { fimEm: conta.fimEm },
-          'O portal diz que o acesso terminou, mas os dados respondem; seguindo',
+          'O portal diz que o acesso terminou, mas os dados continuam respondendo; o coletor segue trabalhando',
         );
       } else {
         this.mudarPausa(
           true,
-          'O portal informa que o acesso terminou e os dados não respondem; coletor em pausa',
+          'O portal informa que o acesso terminou e os dados não respondem; coletor em pausa, conferindo de novo a cada 5 minutos',
         );
       }
     } catch (erro) {
@@ -82,7 +85,7 @@ export class VigiaDoAcesso {
         this.proximaChecagemEm = this.agora() + ESPERA_APOS_FALHA_MS;
         logger.warn(
           { motivo: erro instanceof Error ? erro.message : String(erro) },
-          'Não foi possível conferir se o acesso ao portal continua em vigor',
+          'Não foi possível conferir se o acesso continua em vigor (isso não prova que acabou); nova conferência em 1 minuto',
         );
       }
     }
@@ -106,7 +109,9 @@ export class VigiaDoAcesso {
 
   private mudarPausa(pausar: boolean, motivo: string): void {
     if (pausar && !this.pausado) logger.warn(motivo);
-    if (!pausar && this.pausado) logger.info('Acesso ao portal liberado de novo; coletor retomado');
+    if (!pausar && this.pausado) {
+      logger.info('Acesso ao portal liberado de novo: o coletor voltou a sincronizar');
+    }
     this.pausado = pausar;
   }
 }

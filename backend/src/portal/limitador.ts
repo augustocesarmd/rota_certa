@@ -92,7 +92,9 @@ export class Limitador {
 
   private ajustarCapacidade(limite: number): void {
     if (limite === this.capacidade) return;
-    logger.info({ antes: this.capacidade, agora: limite }, 'Portal mudou o tamanho do limite');
+    logger.info(
+      `Portal mudou o tamanho do limite: de ${this.capacidade} para ${limite} requisições seguidas; o coletor passa a usar ${limite}`,
+    );
     this.capacidade = limite;
     this.fichas = Math.min(this.fichas, limite);
   }
@@ -103,9 +105,10 @@ export class Limitador {
     const ritmo = Math.min(RECARGA_MAXIMA_MS, Math.max(RECARGA_MINIMA_MS, medido));
     const diferenca = Math.abs(ritmo - this.intervaloRecargaMs) / this.intervaloRecargaMs;
     if (diferenca <= TOLERANCIA_RITMO) return;
+    const emSegundos = (ms: number) =>
+      (ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
     logger.info(
-      { antesMs: this.intervaloRecargaMs, agoraMs: Math.round(ritmo) },
-      'Portal mudou o ritmo de reposição do limite',
+      `Portal mudou o ritmo de reposição do limite: de 1 requisição a cada ${emSegundos(this.intervaloRecargaMs)} s para 1 a cada ${emSegundos(ritmo)} s; o coletor acompanha`,
     );
     this.intervaloRecargaMs = ritmo;
   }

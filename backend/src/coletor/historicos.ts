@@ -39,7 +39,10 @@ async function buscarHistorico(
     if (erro instanceof ErroTemporario) throw erro;
     // Erro definitivo (ex.: 404): registra e tira da fila, para não pedir de novo para sempre.
     if (erro instanceof ErroPortal) {
-      logger.error({ codigo, status: erro.status, err: erro }, 'Histórico indisponível no portal');
+      logger.error(
+        { codigo, status: erro.status, err: erro },
+        'Histórico indisponível no portal (erro definitivo): a entrega sai da fila para não ser pedida de novo',
+      );
       await marcarHistoricoComoBuscado(banco, codigo);
       return;
     }

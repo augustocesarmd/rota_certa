@@ -97,7 +97,10 @@ function avisarSinonimo(alternativo: (typeof SINONIMOS)[number]['alternativo']):
   if (sinonimosJaAvisados.has(alternativo)) return;
   sinonimosJaAvisados.add(alternativo);
   const padrao = SINONIMOS.find((s) => s.alternativo === alternativo)?.padrao;
-  logger.warn({ alternativo, padrao }, 'Portal usando nome alternativo de campo; traduzindo');
+  logger.warn(
+    { alternativo, padrao },
+    `O portal mandou o campo "${alternativo}" no lugar de "${padrao}"; o coletor traduz e nada se perde`,
+  );
 }
 
 function escolher<T>(

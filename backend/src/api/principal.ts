@@ -19,7 +19,7 @@ async function iniciarApi(): Promise<void> {
   }
 
   await app.listen({ host: '0.0.0.0', port: PORTA });
-  logger.info({ porta: PORTA }, 'API no ar');
+  logger.info({ porta: PORTA }, 'API e tela no ar: só leem o banco, nunca falam com o portal');
 }
 
 iniciarApi().catch((erro: unknown) => {

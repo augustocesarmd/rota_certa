@@ -93,7 +93,7 @@ Senha, token e cookie nunca vão para o log.
 O portal limita as requisições e responde `429` com `Retry-After` quando o limite é estourado. Na investigação, o limite se comportou como um **balde de fichas**: rajada de até 20 e reposição de 1 ficha a cada 3 s (cerca de 20 por minuto), compartilhado entre a lista e o detalhe.
 
 - Toda requisição pede uma ficha ao `Limitador` antes de sair; o coletor não estoura o limite de propósito.
-- **O balde local aprende com o portal.** Toda resposta traz `x-ratelimit-limit` (tamanho do balde), `x-ratelimit-remaining` (fichas que restam) e `x-ratelimit-reset` (segundos até encher). O coletor adota o tamanho informado e calcula o ritmo de reposição (segundos até encher ÷ fichas que faltam). Se o portal mudar o limite, para mais ou para menos, o coletor se ajusta na resposta seguinte e registra no log ("Portal mudou o tamanho do limite").
+- **O balde local aprende com o portal.** Toda resposta traz `x-ratelimit-limit` (tamanho do balde), `x-ratelimit-remaining` (fichas que restam) e `x-ratelimit-reset` (segundos até encher). O coletor adota o tamanho informado e calcula o ritmo de reposição (segundos até encher ÷ fichas que faltam). Se o portal mudar o limite, para mais ou para menos, o coletor se ajusta na resposta seguinte e registra no log ("Portal mudou o tamanho do limite: de 20 para 40...").
 - A contagem do portal só **baixa** as fichas locais, nunca sobe. O portal pode contar requisições que não passaram pelo coletor (o navegador aberto), e as requisições em andamento já saíram do balde local, mas ainda não da conta dele.
 - Se mesmo assim vier um `429`, o limitador pausa o tempo do `Retry-After`.
 - **Prioridade:** a sincronização da lista tem fichas reservadas; os históricos usam o que sobrar. A lista nunca fica esperando atrás da fila de históricos.
@@ -110,6 +110,17 @@ O portal é instável de propósito: devolve `500`, `502` e `503` aleatórios, r
 - trata `404` e outros erros definitivos como definitivos: registra e segue para a próxima entrega, sem travar a fila.
 
 Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O coletor não cai por causa do portal; se o processo morrer, o Docker o reinicia (`restart: unless-stopped`). Em pausa por fim de acesso, o processo continua vivo (só para de consultar o portal).
+
+**Como ler os logs.** Cada linha é uma frase que diz o que aconteceu e o que o coletor faz em seguida; os números vêm depois, separados por `·`. Os erros do portal vêm com o significado do status. Exemplos:
+
+```
+[22:05:09] INFO: Sincronização: nada mudou no portal desde a última consulta · recebidas: 0 · total na base: 2.969 · históricos na fila: 2.950 · duração: 0,3 s
+[22:05:09] WARN: Portal instável (503: portal indisponível no momento): nova tentativa em 0,7 s (tentativa 1 de 6); nada foi perdido · caminho: /api/_/v2/entregas?pagina=7
+[22:05:09] WARN: Limite de requisições atingido (429): o portal pediu para esperar 2 s; o coletor espera e continua de onde parou
+[22:05:09] INFO: Sessão renovada: o token de acesso foi trocado por um novo antes de vencer
+```
+
+`INFO` é o funcionamento normal; `WARN` é um problema que o coletor contorna sozinho; `ERROR` pede atenção. Com `LOG_FORMATO=json` no `.env`, cada acontecimento vira uma linha JSON (para ferramentas de log).
 
 ## Duplicatas e atualizações
 

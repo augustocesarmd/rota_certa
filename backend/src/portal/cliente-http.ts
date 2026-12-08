@@ -1,6 +1,6 @@
 import { logger } from '../logger.js';
 import { esperar } from '../util/esperar.js';
-import { ErroPortal, ErroTemporario, eStatusTemporario } from './erros.js';
+import { ErroPortal, ErroTemporario, eStatusTemporario, explicarStatus } from './erros.js';
 import type { EstadoDoLimite, Limitador, Prioridade } from './limitador.js';
 import type { Sessao } from './sessao.js';
 
@@ -66,14 +66,14 @@ export class ClientePortal {
         case 'limite':
           logger.warn(
             { caminho, esperaMs: desfecho.esperaMs },
-            'Limite do portal atingido; aguardando',
+            `Limite de requisições atingido (429): o portal pediu para esperar ${segundos(desfecho.esperaMs)}; o coletor espera e continua de onde parou`,
           );
           this.limitador.pausar(desfecho.esperaMs);
           continue;
         case 'manutencao':
           logger.warn(
             { caminho, esperaMs: this.opcoes.esperaManutencaoMs },
-            'Portal em manutenção; aguardando',
+            `Portal em manutenção programada (503 com página HTML): nova tentativa em ${segundos(this.opcoes.esperaManutencaoMs)}, sem contar como falha`,
           );
           await esperar(this.opcoes.esperaManutencaoMs);
           continue;
@@ -114,8 +114,8 @@ export class ClientePortal {
     } catch (erro) {
       const motivo =
         erro instanceof DOMException && erro.name === 'TimeoutError'
-          ? `sem resposta em ${this.opcoes.timeoutMs} ms`
-          : `falha de rede: ${String(erro)}`;
+          ? `o portal não respondeu em ${segundos(this.opcoes.timeoutMs)}`
+          : `falha de rede ao falar com o portal: ${String(erro)}`;
       throw new ErroTemporario(motivo);
     }
 
@@ -140,8 +140,8 @@ export class ClientePortal {
     );
     const esperaMs = Math.round(teto / 2 + Math.random() * (teto / 2));
     logger.warn(
-      { caminho, motivo, tentativa: falhas, esperaMs },
-      'Falha passageira; tentando de novo',
+      { caminho },
+      `Portal instável (${motivo}): nova tentativa em ${segundos(esperaMs)} (tentativa ${falhas} de ${this.opcoes.maxFalhas}); nada foi perdido`,
     );
     await esperar(esperaMs);
   }
@@ -152,7 +152,10 @@ async function interpretarResposta(resposta: Response): Promise<Desfecho> {
     try {
       return { tipo: 'sucesso', dados: await resposta.json() };
     } catch {
-      return { tipo: 'temporario', motivo: 'resposta com JSON inválido' };
+      return {
+        tipo: 'temporario',
+        motivo: 'o portal mandou uma resposta incompleta (JSON inválido)',
+      };
     }
   }
 
@@ -173,7 +176,7 @@ async function interpretarResposta(resposta: Response): Promise<Desfecho> {
       esperaMs: Number.isFinite(segundos) && segundos > 0 ? segundos * 1000 : 3000,
     };
   }
-  const motivo = `status ${resposta.status}${codigoDoErro ? ` (${codigoDoErro})` : ''}`;
+  const motivo = `${explicarStatus(resposta.status)}${codigoDoErro ? ` [${codigoDoErro}]` : ''}`;
   if (eStatusTemporario(resposta.status)) return { tipo: 'temporario', motivo };
   return { tipo: 'definitivo', status: resposta.status, motivo };
 }
@@ -207,4 +210,9 @@ async function lerCodigoDoErro(resposta: Response): Promise<string | null> {
     return null;
   }
   return null;
+}
+
+/** 740 vira "0,7 s"; 30000 vira "30 s". */
+function segundos(ms: number): string {
+  return `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
 }

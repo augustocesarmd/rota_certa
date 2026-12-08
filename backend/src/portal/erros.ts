@@ -31,3 +31,20 @@ export class ErroCredenciaisRecusadas extends ErroPortal {
 export function eStatusTemporario(status: number): boolean {
   return status >= 500 && status <= 504;
 }
+
+const SIGNIFICADO_DO_STATUS: Record<number, string> = {
+  400: 'o portal recusou o pedido como inválido',
+  401: 'o portal não reconheceu a sessão',
+  403: 'o portal negou o acesso',
+  404: 'não existe no portal',
+  429: 'limite de requisições atingido',
+  500: 'erro interno do portal',
+  502: 'o portal não conseguiu falar com o próprio servidor',
+  503: 'portal indisponível no momento',
+  504: 'o portal demorou demais para responder',
+};
+
+/** "503: portal indisponível no momento", para o log dizer o que o código significa. */
+export function explicarStatus(status: number): string {
+  return `${status}: ${SIGNIFICADO_DO_STATUS[status] ?? 'resposta inesperada do portal'}`;
+}

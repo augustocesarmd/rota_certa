@@ -111,7 +111,7 @@ function validarItens(itens: unknown[]): Entrega[] {
     } else {
       logger.error(
         { item, problemas: leitura.problemas },
-        'Entrega com formato inesperado ignorada',
+        'Uma entrega veio sem dados essenciais e foi ignorada; as outras seguem normalmente',
       );
     }
   }

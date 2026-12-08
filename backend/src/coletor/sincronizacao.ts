@@ -87,8 +87,8 @@ export async function sincronizarLista(
     totalPaginas = resposta.totalPaginas;
     if (cargaInicial) {
       logger.info(
-        { pagina, totalPaginas, entregas: entregasRecebidas },
-        'Carga inicial em andamento',
+        { entregasNaBase: entregasRecebidas },
+        `Carga inicial: página ${pagina} de ${totalPaginas} lida e gravada`,
       );
     }
     pagina += 1;

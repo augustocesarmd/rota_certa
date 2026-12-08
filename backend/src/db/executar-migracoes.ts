@@ -7,7 +7,7 @@ async function prepararBanco(): Promise<void> {
   const banco = criarBanco();
   try {
     await aplicarMigracoes(banco);
-    logger.info('Banco pronto');
+    logger.info('Banco pronto: todas as tabelas estão criadas e atualizadas');
   } finally {
     await banco.end();
   }

@@ -80,7 +80,7 @@ export class Sessao {
       if (!(erro instanceof ErroTemporario)) throw erro;
       logger.warn(
         { motivo: erro.message },
-        'Renovação antecipada falhou; seguindo com o token atual',
+        'Não deu para renovar o token antes de vencer (portal instável); seguindo com o token atual, que ainda vale alguns segundos',
       );
     }
   }
@@ -126,12 +126,12 @@ export class Sessao {
     if (!resposta.ok) {
       logger.warn(
         { status: resposta.status },
-        'Renovação da sessão recusada; fazendo login de novo',
+        'O portal recusou a renovação da sessão; fazendo login completo de novo com usuário e senha',
       );
       return false;
     }
     await this.guardarToken(resposta);
-    logger.info('Sessão renovada');
+    logger.info('Sessão renovada: o token de acesso foi trocado por um novo antes de vencer');
     return true;
   }
 
@@ -149,7 +149,7 @@ export class Sessao {
       throw new ErroPortal(mensagem, resposta.status);
     }
     await this.guardarToken(resposta);
-    logger.info('Login no portal feito');
+    logger.info('Login no portal feito: sessão nova aberta com o usuário do .env');
   }
 
   private async guardarToken(resposta: Response): Promise<void> {

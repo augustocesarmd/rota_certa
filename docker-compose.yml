@@ -4,6 +4,8 @@ x-backend: &backend
     dockerfile: backend/Dockerfile
   environment: &ambiente-backend
     DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    # Logs legíveis no terminal; LOG_FORMATO=json no .env para uma linha JSON por evento.
+    LOG_FORMATO: ${LOG_FORMATO:-legivel}
 
 services:
   db:

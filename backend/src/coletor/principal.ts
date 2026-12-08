@@ -60,16 +60,15 @@ async function cicloDeSincronizacao(
           historicosPendentes: resumo.historicosPendentes,
           duracaoMs: Date.now() - inicio,
         },
-        resultado.cargaInicial
-          ? 'Carga inicial concluída'
-          : completa
-            ? 'Releitura completa concluída'
-            : 'Sincronização concluída',
+        descreverSincronizacao(resultado.cargaInicial, completa, resultado.entregasRecebidas),
       );
     } catch (erro) {
       if (erro instanceof ErroCredenciaisRecusadas) vigia.credenciaisRecusadas();
       else vigia.suspeitar();
-      registrarFalha(erro, 'Sincronização falhou; tentando de novo no próximo ciclo');
+      registrarFalha(
+        erro,
+        'A sincronização deste ciclo não terminou; o próximo ciclo, em 10 s, tenta de novo do mesmo ponto, sem perder nada',
+      );
     }
     await esperar(INTERVALO_SINCRONIZACAO_MS, sinal);
   }
@@ -93,18 +92,38 @@ async function cicloDeHistoricos(
       if (processadas >= HISTORICOS_POR_REGISTRO || (!processou && processadas > 0)) {
         const resumo = await resumirBase(banco);
         logger.info(
-          { processadas, pendentes: resumo.historicosPendentes },
-          'Históricos atualizados',
+          { pendentes: resumo.historicosPendentes },
+          `Históricos: mais ${processadas} entregas com o histórico de ocorrências completo`,
         );
         processadas = 0;
       }
       if (!processou) await esperar(PAUSA_SEM_HISTORICOS_MS, sinal);
     } catch (erro) {
       if (erro instanceof ErroCredenciaisRecusadas) vigia.credenciaisRecusadas();
-      registrarFalha(erro, 'Busca de históricos falhou; tentando de novo em instantes');
+      registrarFalha(
+        erro,
+        'A busca de histórico falhou; a entrega continua na fila e o coletor tenta de novo em 10 s',
+      );
       await esperar(PAUSA_APOS_ERRO_MS, sinal);
     }
   }
+}
+
+/** Frase do log de cada ciclo: diz o que aconteceu em palavras, não só em números. */
+function descreverSincronizacao(
+  cargaInicial: boolean,
+  completa: boolean,
+  recebidas: number,
+): string {
+  if (cargaInicial)
+    return 'Carga inicial concluída: a lista inteira do portal foi lida e gravada na base';
+  if (completa) {
+    return 'Releitura completa concluída: a lista inteira foi conferida (rede de segurança de hora em hora)';
+  }
+  if (recebidas === 0) return 'Sincronização: nada mudou no portal desde a última consulta';
+  return recebidas === 1
+    ? 'Sincronização: 1 entrega nova ou alterada no portal, já gravada na base'
+    : `Sincronização: ${recebidas} entregas novas ou alteradas no portal, já gravadas na base`;
 }
 
 function registrarFalha(erro: unknown, mensagem: string): void {
@@ -133,7 +152,7 @@ async function iniciarColetor(): Promise<void> {
   const desligamento = new AbortController();
   for (const sinal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(sinal, () => {
-      logger.info('Desligando o coletor...');
+      logger.info('Desligando o coletor: terminando o que está em andamento...');
       desligamento.abort();
       // Se uma requisição estiver presa numa espera longa, não segura o desligamento.
       setTimeout(() => process.exit(0), PRAZO_DESLIGAMENTO_MS).unref();
@@ -141,13 +160,16 @@ async function iniciarColetor(): Promise<void> {
   }
 
   const vigia = new VigiaDoAcesso(cliente);
-  logger.info({ portal: config.PORTAL_URL }, 'Coletor iniciado');
+  logger.info(
+    { portal: config.PORTAL_URL },
+    'Coletor iniciado: único processo que consulta o portal; mantém a base em dia',
+  );
   await Promise.all([
     cicloDeSincronizacao(banco, cliente, vigia, desligamento.signal),
     cicloDeHistoricos(banco, cliente, vigia, desligamento.signal),
   ]);
   await banco.end();
-  logger.info('Coletor desligado');
+  logger.info('Coletor desligado: nada mais será pedido ao portal');
 }
 
 iniciarColetor().catch((erro: unknown) => {
