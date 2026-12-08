@@ -6,9 +6,17 @@ set -e
 cd "$(dirname "$0")"
 
 if [ ! -f .env ]; then
-  echo "Arquivo .env não encontrado. Copie o .env.example para .env e preencha as credenciais."
+  echo "Erro: o arquivo .env não existe nesta pasta."
+  echo "É nele que ficam o usuário e a senha do portal. Para criar:"
+  echo "  cp .env.example .env"
+  echo "e depois preencha as credenciais no .env."
   exit 1
 fi
+
+etapa() {
+  echo ""
+  echo "==> $1"
+}
 
 # Sobe banco, migrações e tela/API com o coletor desligado, mostra quantas entregas a base tem e
 # só liga o coletor depois da confirmação (Enter). Assim dá para ver a base antes da carga.
@@ -16,47 +24,82 @@ fi
 subir_e_aguardar_coletor() {
   porta=$(grep -E '^WEB_PORT=' .env | cut -d= -f2 | tr -d '[:space:]')
   porta=${porta:-8080}
+
+  etapa "1/4 Preparando as imagens (na primeira vez pode levar alguns minutos)"
   docker compose build
+
+  etapa "2/4 Subindo o banco, as tabelas e a tela (o coletor fica desligado por enquanto)"
   docker compose stop coletor >/dev/null 2>&1 || true
   docker compose up -d db migracao api
+
+  etapa "3/4 Conferindo a base"
   total=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from entregas"' | tr -d '[:space:]')
-  echo ""
-  echo "Base: $total entregas · coletor desligado · tela em http://localhost:$porta"
+  echo "    Entregas na base agora: $total"
+  echo "    Tela no ar:             http://localhost:$porta"
+  echo "    Coletor:                desligado (ninguém está consultando o portal)"
+
   if [ -t 0 ]; then
-    printf "Pressione Enter para ligar o coletor e sincronizar com o portal... "
+    echo ""
+    echo "    Pode abrir a tela agora para ver a base como está."
+    echo "    Enter   liga o coletor, que começa a buscar as entregas no portal."
+    echo "    Ctrl+C  sai sem ligar o coletor (a tela continua no ar; ./rotacerta down desliga tudo)."
+    trap 'echo ""; echo ""; echo "Saiu sem ligar o coletor. A tela continua em http://localhost:$porta."; echo "Para ligar depois: ./rotacerta up · para desligar tudo: ./rotacerta down"; exit 130' INT
+    printf "    Aguardando: "
     read -r _
+    trap - INT
   fi
+
+  etapa "4/4 Ligando o coletor"
   docker compose up -d coletor
-  echo "Coletor ligado. Para acompanhar: ./rotacerta logs"
+  echo ""
+  echo "Pronto. O coletor está sincronizando com o portal e a tela atualiza sozinha a cada 5 s."
+  echo "  Acompanhar o que o coletor faz:  ./rotacerta logs"
+  echo "  Desligar a aplicação:            ./rotacerta down"
 }
 
 case "$1" in
   up)
+    echo "Subindo a aplicação. Os dados que já estão na base são mantidos."
     subir_e_aguardar_coletor
     ;;
   reset)
-    echo "Apagando a base..."
+    echo "Recomeçando do zero: a base vai ser apagada e preenchida de novo a partir do portal."
+    etapa "Apagando a base e desligando tudo"
     docker compose down -v
     subir_e_aguardar_coletor
     ;;
   logs)
+    echo "Logs do coletor, do começo até agora e ao vivo."
+    echo "INFO = funcionamento normal · WARN = problema que o coletor contorna sozinho · ERROR = pede atenção"
+    echo "Ctrl+C sai daqui; o coletor continua trabalhando."
+    echo ""
     docker compose logs -f coletor
     ;;
   down)
+    echo "Desligando a aplicação (banco, coletor e tela). Os dados ficam guardados para o próximo up."
     docker compose down
+    echo ""
+    echo "Desligada. Para subir de novo: ./rotacerta up"
     ;;
   test)
+    echo "Rodando os testes do back-end num banco de teste próprio (os dados da aplicação não são tocados)."
     status=0
     docker compose --profile teste run --build --rm testes || status=$?
     docker compose --profile teste rm -sf db_teste >/dev/null 2>&1
+    echo ""
+    if [ "$status" -eq 0 ]; then
+      echo "Todos os testes passaram."
+    else
+      echo "Algum teste falhou (veja acima qual e por quê)."
+    fi
     exit $status
     ;;
   *)
     echo "Uso: ./rotacerta [up|reset|logs|down|test]"
-    echo "  up     sobe a tela e espera o Enter para ligar o coletor"
+    echo "  up     sobe a tela mantendo os dados e espera o Enter para ligar o coletor"
     echo "  reset  apaga a base, sobe a tela vazia e espera o Enter para ligar o coletor"
-    echo "  logs   mostra os logs do coletor ao vivo"
-    echo "  down   desliga a aplicação"
+    echo "  logs   mostra os logs do coletor ao vivo (Ctrl+C sai; o coletor continua)"
+    echo "  down   desliga a aplicação (os dados ficam guardados)"
     echo "  test   roda os testes do back-end (banco de teste próprio, não toca nos dados)"
     exit 1
     ;;
