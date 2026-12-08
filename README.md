@@ -132,7 +132,7 @@ Uma falha num ciclo é registrada no log (com contexto) e o laço continua. O co
 - Lista com filtro por status, busca por texto e paginação, tudo na URL (o link guarda os filtros e a página).
 - Painel de detalhe com a linha do tempo de ocorrências, mais recente primeiro; abre também por link direto (`/entregas/{codigo}`).
 - Atualiza sozinha a cada 5 s, inclusive com a aba escondida (janela coberta ou minimizada): a linha que mudou fica destacada por 3 s, e o indicador no topo mostra a última sincronização, ou "Carga inicial: recebendo entregas do portal" enquanto a primeira carga não termina.
-- Mostra o que está acontecendo: carga inicial em andamento, progresso dos históricos, perda de conexão com o servidor (mantendo os dados na tela), página que não existe.
+- Mostra o que está acontecendo: carga inicial em andamento, progresso dos históricos com a previsão de quando terminam (calculada pelo ritmo em que a fila cai, então acompanha uma mudança no limite do portal), perda de conexão com o servidor (mantendo os dados na tela), página que não existe.
 - Layout em cartões no celular, foco e teclado tratados no painel de detalhe.
 
 ## Testes
