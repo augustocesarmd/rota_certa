@@ -12,6 +12,7 @@ import { TabelaEntregas } from '../componentes/TabelaEntregas';
 import { useAbrirEntrega } from '../hooks/use-abrir-entrega';
 import { useAgora } from '../hooks/use-agora';
 import { useDestaque } from '../hooks/use-destaque';
+import { usePrevisaoHistoricos } from '../hooks/use-previsao';
 import { useFiltros } from '../hooks/use-filtros';
 import { formatarNumero } from '../util/formatar';
 import { STATUS_EM_ANDAMENTO } from '../util/status';
@@ -50,7 +51,11 @@ export function PaginaEntregas() {
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6">
         <section aria-label="Resumo" className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {resumo.data ? (
-            <CartoesResumo resumo={resumo.data} aoFiltrar={(status) => alterar({ status })} />
+            <CartoesResumo
+              resumo={resumo.data}
+              lidoEm={resumo.dataUpdatedAt}
+              aoFiltrar={(status) => alterar({ status })}
+            />
           ) : (
             <EsqueletoResumo />
           )}
@@ -122,11 +127,14 @@ export function PaginaEntregas() {
 
 function CartoesResumo({
   resumo,
+  lidoEm,
   aoFiltrar,
 }: {
   resumo: NonNullable<ReturnType<typeof useResumo>['data']>;
+  lidoEm: number;
   aoFiltrar: (status: string) => void;
 }) {
+  const previsao = usePrevisaoHistoricos(resumo.historicos_pendentes, lidoEm);
   const emAndamento = STATUS_EM_ANDAMENTO.reduce(
     (soma, status) => soma + (resumo.por_status[status] ?? 0),
     0,
@@ -155,7 +163,7 @@ function CartoesResumo({
         aoClicar={() => aoFiltrar('ocorrencia')}
       />
       <CartaoResumo titulo="Históricos buscados" valor={formatarNumero(buscados)}>
-        <ProgressoHistoricos buscados={buscados} total={resumo.total} />
+        <ProgressoHistoricos buscados={buscados} total={resumo.total} previsao={previsao} />
       </CartaoResumo>
     </>
   );
