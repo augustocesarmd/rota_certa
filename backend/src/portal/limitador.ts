@@ -2,7 +2,8 @@ import { logger } from '../logger.js';
 
 // Controle do limite de requisições do portal: um balde de fichas (token bucket).
 // Na investigação, o portal permitia rajadas de até 20 requisições e repunha 1 ficha a cada 3 s.
-// Toda requisição pede uma ficha aqui antes de sair, então o coletor nunca estoura o limite.
+// Toda requisição de dados pede uma ficha aqui antes de sair, então o coletor não estoura o limite.
+// Login e renovação da sessão ficam de fora (cerca de 1 chamada a cada 3 minutos; veja o README).
 // O limite pode mudar: a cada resposta, o balde local se ajusta ao que o portal informa nos
 // cabeçalhos x-ratelimit-limit (tamanho), x-ratelimit-remaining (fichas) e x-ratelimit-reset
 // (segundos até encher).
