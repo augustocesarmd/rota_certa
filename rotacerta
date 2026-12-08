@@ -21,18 +21,12 @@ case "$1" in
     porta=${porta:-8080}
     echo "Apagando a base..."
     docker compose down -v
-    # Sobe tudo menos o coletor: a tela abre com a base vazia, e a carga só começa
-    # quando alguém confirmar (assim dá para ver a base zerada e os dados chegando).
-    echo "Subindo banco, migrações e API, com o coletor ainda desligado..."
+    # Só zera: sobe banco, migrações e API, com o coletor desligado. A tela abre vazia e fica
+    # assim até alguém rodar ./rotacerta up (que liga o coletor e começa a carga inicial).
     docker compose up --build -d db migracao api
     total=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from entregas"' | tr -d '[:space:]')
-    echo "Base vazia confirmada: $total entregas. Tela em http://localhost:$porta"
-    if [ -t 0 ]; then
-      printf "Pressione Enter para ligar o coletor e começar a carga inicial... "
-      read -r _
-    fi
-    docker compose up --build -d coletor
-    echo "Coletor ligado: a carga inicial começou. Para acompanhar: ./rotacerta logs"
+    echo "Base vazia: $total entregas. A tela em http://localhost:$porta mostra a base zerada."
+    echo "O coletor está desligado. Para começar a carga inicial: ./rotacerta up"
     ;;
   logs)
     docker compose logs -f coletor
@@ -48,8 +42,8 @@ case "$1" in
     ;;
   *)
     echo "Uso: ./rotacerta [up|reset|logs|down|test]"
-    echo "  up     sobe a aplicação"
-    echo "  reset  apaga a base, mostra a tela vazia e liga o coletor depois do Enter"
+    echo "  up     sobe a aplicação (e liga o coletor depois de um reset)"
+    echo "  reset  zera a base e deixa a tela no ar, vazia, com o coletor desligado"
     echo "  logs   mostra os logs do coletor ao vivo"
     echo "  down   desliga a aplicação"
     echo "  test   roda os testes do back-end (banco de teste próprio, não toca nos dados)"

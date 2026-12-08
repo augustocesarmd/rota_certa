@@ -21,14 +21,16 @@ Pré-requisito: Docker com Docker Compose.
 
 3. Abra a tela em **http://localhost:8080** (a porta vem de `WEB_PORT` no `.env`). A API e a tela usam o mesmo endereço. Partindo de uma base vazia, a lista se enche sozinha conforme o coletor lê as páginas do portal (poucos minutos); os históricos de ocorrências chegam depois, em segundo plano (veja "Limite de requisições").
 
+   Para começar do zero e ver a base vazia antes da carga: `./rotacerta reset` (a tela abre sem entregas, com o coletor desligado) e, quando quiser começar, `./rotacerta up`.
+
 ### Atalhos
 
 O script `rotacerta` só junta comandos do Docker Compose. Sem ele (no PowerShell, por exemplo), rode o comando equivalente:
 
 | Atalho | Comando equivalente | O que faz |
 | --- | --- | --- |
-| `./rotacerta up` | `docker compose up --build -d` | Sobe a aplicação, mantendo a base |
-| `./rotacerta reset` | `docker compose down -v`, `docker compose up --build -d db migracao api` e, depois do Enter, `docker compose up --build -d coletor` | Apaga a base, sobe a tela vazia (confere 0 entregas no banco) e só liga o coletor quando você apertar Enter: dá para ver a base zerada e a carga inicial chegando |
+| `./rotacerta up` | `docker compose up --build -d` | Sobe a aplicação inteira, mantendo a base; depois de um `reset`, é o que liga o coletor |
+| `./rotacerta reset` | `docker compose down -v` e depois `docker compose up --build -d db migracao api` | Zera a base e deixa a tela no ar, vazia, com o coletor desligado; a carga inicial só começa com `./rotacerta up` |
 | `./rotacerta logs` | `docker compose logs -f coletor` | Mostra os logs do coletor ao vivo |
 | `./rotacerta down` | `docker compose down` | Desliga a aplicação, mantendo a base |
 | `./rotacerta test` | `docker compose --profile teste run --build --rm testes` | Roda os testes do back-end num banco de teste próprio |
