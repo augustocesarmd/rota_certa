@@ -10,23 +10,34 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
+# Sobe banco, migrações e tela/API com o coletor desligado, mostra quantas entregas a base tem e
+# só liga o coletor depois da confirmação (Enter). Assim dá para ver a base antes da carga.
+# Sem terminal interativo (ex.: num script), não há quem confirme: o coletor liga direto.
+subir_e_aguardar_coletor() {
+  porta=$(grep -E '^WEB_PORT=' .env | cut -d= -f2 | tr -d '[:space:]')
+  porta=${porta:-8080}
+  docker compose build
+  docker compose stop coletor >/dev/null 2>&1 || true
+  docker compose up -d db migracao api
+  total=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from entregas"' | tr -d '[:space:]')
+  echo ""
+  echo "Base: $total entregas · coletor desligado · tela em http://localhost:$porta"
+  if [ -t 0 ]; then
+    printf "Pressione Enter para ligar o coletor e sincronizar com o portal... "
+    read -r _
+  fi
+  docker compose up -d coletor
+  echo "Coletor ligado. Para acompanhar: ./rotacerta logs"
+}
+
 case "$1" in
   up)
-    docker compose up --build -d
-    echo "Aplicação no ar. Tela em http://localhost:8080 (ou na porta WEB_PORT do .env)."
-    echo "Para acompanhar o coletor: ./rotacerta logs"
+    subir_e_aguardar_coletor
     ;;
   reset)
-    porta=$(grep -E '^WEB_PORT=' .env | cut -d= -f2 | tr -d '[:space:]')
-    porta=${porta:-8080}
     echo "Apagando a base..."
     docker compose down -v
-    # Só zera: sobe banco, migrações e API, com o coletor desligado. A tela abre vazia e fica
-    # assim até alguém rodar ./rotacerta up (que liga o coletor e começa a carga inicial).
-    docker compose up --build -d db migracao api
-    total=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from entregas"' | tr -d '[:space:]')
-    echo "Base vazia: $total entregas. A tela em http://localhost:$porta mostra a base zerada."
-    echo "O coletor está desligado. Para começar a carga inicial: ./rotacerta up"
+    subir_e_aguardar_coletor
     ;;
   logs)
     docker compose logs -f coletor
@@ -42,8 +53,8 @@ case "$1" in
     ;;
   *)
     echo "Uso: ./rotacerta [up|reset|logs|down|test]"
-    echo "  up     sobe a aplicação (e liga o coletor depois de um reset)"
-    echo "  reset  zera a base e deixa a tela no ar, vazia, com o coletor desligado"
+    echo "  up     sobe a tela e espera o Enter para ligar o coletor"
+    echo "  reset  apaga a base, sobe a tela vazia e espera o Enter para ligar o coletor"
     echo "  logs   mostra os logs do coletor ao vivo"
     echo "  down   desliga a aplicação"
     echo "  test   roda os testes do back-end (banco de teste próprio, não toca nos dados)"
