@@ -8,6 +8,8 @@ const esquemaPortal = z.object({
   PORTAL_URL: z.url(),
   PORTAL_LOGIN: z.string().min(1),
   PORTAL_SENHA: z.string().min(1),
+  /** Cabeçalho X-RC-Client exigido pelo portal. No .env, para ajustar sem mexer no código. */
+  PORTAL_CLIENTE: z.string().min(1).default('portal-web/3.4.1'),
 });
 
 /** Valida as variáveis de ambiente e para a aplicação com uma mensagem clara se faltar alguma. */

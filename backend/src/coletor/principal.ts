@@ -121,6 +121,7 @@ async function iniciarColetor(): Promise<void> {
     login: config.PORTAL_LOGIN,
     senha: config.PORTAL_SENHA,
     timeoutMs: OPCOES_PADRAO_CLIENTE.timeoutMs,
+    identificacaoCliente: config.PORTAL_CLIENTE,
   });
   const cliente = new ClientePortal(
     { baseUrl: config.PORTAL_URL, ...OPCOES_PADRAO_CLIENTE },

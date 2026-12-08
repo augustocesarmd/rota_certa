@@ -38,6 +38,7 @@ services:
       PORTAL_URL: ${PORTAL_URL}
       PORTAL_LOGIN: ${PORTAL_LOGIN}
       PORTAL_SENHA: ${PORTAL_SENHA}
+      PORTAL_CLIENTE: ${PORTAL_CLIENTE:-portal-web/3.4.1}
     restart: unless-stopped
     depends_on:
       migracao:

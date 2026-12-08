@@ -10,8 +10,13 @@ let portal: PortalFalso;
 let cliente: ClientePortal;
 
 // Tempos curtos para os testes rodarem rápido; o comportamento é o mesmo dos valores reais.
-function criarCliente(): ClientePortal {
-  const sessao = new Sessao({ baseUrl: portal.url, ...CREDENCIAIS, timeoutMs: 500 });
+function criarCliente(identificacaoCliente?: string): ClientePortal {
+  const sessao = new Sessao({
+    baseUrl: portal.url,
+    ...CREDENCIAIS,
+    timeoutMs: 500,
+    ...(identificacaoCliente ? { identificacaoCliente } : {}),
+  });
   const limitador = new Limitador({
     capacidade: 1000,
     intervaloRecargaMs: 1,
@@ -258,6 +263,17 @@ describe('lerEstadoDoLimite', () => {
   it('deixa de fora o que faltar ou não for número', () => {
     const cabecalhos = new Headers({ 'x-ratelimit-limit': 'muito', 'x-ratelimit-remaining': '3' });
     expect(lerEstadoDoLimite(cabecalhos)).toEqual({ restantes: 3 });
+  });
+});
+
+describe('cabeçalho X-RC-Client configurável', () => {
+  it('usa o valor configurado quando o portal passa a exigir outra versão', async () => {
+    portal.clienteExigido = 'portal-web/9.9.9';
+
+    await expect(criarCliente().obterJson('/api/_/v2/entregas', 'sincronizacao')).rejects.toThrow();
+    await expect(
+      criarCliente('portal-web/9.9.9').obterJson('/api/_/v2/entregas', 'sincronizacao'),
+    ).resolves.toBeDefined();
   });
 });
 

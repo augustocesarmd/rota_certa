@@ -17,6 +17,7 @@ import {
 // esperar o 401 gastaria uma requisição do limite a cada ~3 minutos. O 401 continua tratado.
 
 /** O portal recusa requisições sem este cabeçalho (erro 400 "cliente_nao_suportado"). */
+/** Valor padrão do cabeçalho X-RC-Client, o mesmo que o site manda (pode vir do .env). */
 export const IDENTIFICACAO_DO_CLIENTE = 'portal-web/3.4.1';
 
 const esquemaToken = z.looseObject({
@@ -32,6 +33,8 @@ export interface OpcoesSessao {
   login: string;
   senha: string;
   timeoutMs: number;
+  /** Valor do cabeçalho X-RC-Client (padrão: IDENTIFICACAO_DO_CLIENTE). */
+  identificacaoCliente?: string;
 }
 
 interface CookieGuardado {
@@ -56,7 +59,7 @@ export class Sessao {
   /** Cabeçalhos que acompanham toda requisição de dados ao portal (os cookies vão só na autenticação). */
   cabecalhos(): Record<string, string> {
     const cabecalhos: Record<string, string> = {
-      'X-RC-Client': IDENTIFICACAO_DO_CLIENTE,
+      'X-RC-Client': this.opcoes.identificacaoCliente ?? IDENTIFICACAO_DO_CLIENTE,
       Accept: 'application/json',
     };
     if (this.token) cabecalhos.Authorization = `Bearer ${this.token}`;

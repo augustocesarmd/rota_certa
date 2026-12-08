@@ -35,6 +35,8 @@ export class PortalFalso {
   private tokenValido: string | null = null;
   private numeroDoToken = 0;
   renovacaoAceita = true;
+  /** Versão do cabeçalho X-RC-Client que o portal aceita (o portal pode passar a exigir outra). */
+  clienteExigido = 'portal-web/3.4.1';
   /** Validade do token em segundos, informada em `expira_em`. Nula: uma data já passada. */
   validadeDoTokenS: number | null = null;
   dados: (caminho: string) => unknown = () => ({ ok: true });
@@ -93,7 +95,7 @@ export class PortalFalso {
     cabecalhos: IncomingHttpHeaders,
     corpo: string,
   ): RespostaFalsa {
-    if (cabecalhos['x-rc-client'] !== 'portal-web/3.4.1') {
+    if (cabecalhos['x-rc-client'] !== this.clienteExigido) {
       return json(400, { erro: 'cliente_nao_suportado' });
     }
     if (caminho === '/api/_/auth/sessao') {

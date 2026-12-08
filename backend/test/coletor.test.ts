@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { processarProximoHistorico } from '../src/coletor/historicos.js';
 import { VigiaDoAcesso } from '../src/coletor/acesso.js';
+import { ErroTemporario } from '../src/portal/erros.js';
 import {
   INTERVALO_RELEITURA_COMPLETA_MS,
   precisaReleituraCompleta,
@@ -247,6 +248,26 @@ describe('VigiaDoAcesso', () => {
         : {};
     return new VigiaDoAcesso(cliente, 1000, agora);
   }
+
+  it('com acesso encerrado, segue trabalhando se os dados ainda respondem', async () => {
+    portal.dados = (caminho) =>
+      caminho === '/api/_/conta/estado'
+        ? { encerrado: true, fim_em: '2026-12-08T18:00:00-03:00' }
+        : { itens: [], pagina: 1, por_pagina: 1, total: 0, total_paginas: 1 };
+    const vigia = new VigiaDoAcesso(cliente, 1000);
+
+    expect(await vigia.podeConsultar()).toBe(true);
+    expect(vigia.emPausa).toBe(false);
+  });
+
+  it('com acesso encerrado, instabilidade ao testar os dados não pausa o coletor', async () => {
+    vigiaComEstado(true);
+    const vigia = new VigiaDoAcesso(cliente, 1000, Date.now, () =>
+      Promise.reject(new ErroTemporario('portal instável', 503)),
+    );
+
+    expect(await vigia.podeConsultar()).toBe(true);
+  });
 
   it('entra em pausa quando o portal diz encerrado e retoma quando o acesso volta', async () => {
     let agora = 0;

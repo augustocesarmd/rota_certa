@@ -65,7 +65,7 @@ Stack: Node.js 22 + TypeScript (strict), PostgreSQL, Fastify, Zod, pino, Vitest;
 Não há documentação, então o comportamento foi levantado observando o próprio site no navegador (aba Rede e código JavaScript do front-end) e depois confirmado com testes reais. O detalhamento está no documento de investigação; o resumo:
 
 - **Endpoints:** `GET /api/_/v2/entregas` (lista), `GET /api/_/v2/entregas/{codigo}` (detalhe com o histórico de ocorrências), `POST /api/_/auth/sessao|renovar|sair` e `GET /api/_/conta/estado`.
-- **Cabeçalho obrigatório:** `X-RC-Client: portal-web/3.4.1`; sem ele o portal responde 400.
+- **Cabeçalho obrigatório:** `X-RC-Client: portal-web/3.4.1`; sem ele o portal responde 400. O valor fica em `PORTAL_CLIENTE` no `.env` (o padrão é o atual), para ajustar sem mexer no código se o portal passar a exigir outra versão.
 - **Lista:** paginada por número de página, com `total` e `total_paginas`; no máximo 50 itens por página (pedir 100 devolve 50); filtros `status`, `uf_destino`, `busca`, `atualizado_desde` e ordenação por `ordenar`.
 - **Formatos:** a lista e o detalhe às vezes chegam com campos renomeados (ex.: `razao_social` no lugar de `nome`) ou com campos novos; a validação tolera isso (veja "Atualizações do portal").
 - **Não existe** histórico em lote: as ocorrências só vêm uma entrega por vez, no detalhe.
@@ -80,7 +80,7 @@ O coletor imita o que o site faz, com uma diferença (item 3):
 4. O cookie de renovação só é enviado às chamadas de `/api/_/auth`, como o navegador faz (`Path=/api/_/auth`). As requisições de dados levam só o token.
 5. Se a renovação for recusada, faz login completo de novo. Se o portal recusar até a sessão recém-criada, desiste depois de 3 trocas seguidas, para não entrar em laço infinito.
 6. **Login recusado por credencial (401/403)** não é repetido em laço: o coletor registra o motivo e entra em pausa.
-7. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. O prazo não fica fixo no código: o portal informa o fim do acesso (`fim_em`), que pode mudar, como já aconteceu quando o prazo foi estendido. Quando `encerrado` é verdadeiro, o coletor entra em **pausa** em vez de insistir, e retoma sozinho se o acesso for reaberto (ex.: para a demonstração).
+7. A cada 5 minutos o coletor consulta `/api/_/conta/estado`. O prazo não fica fixo no código: o portal informa o fim do acesso (`fim_em`), que pode mudar, como já aconteceu quando o prazo foi estendido. Quando `encerrado` é verdadeiro, o coletor não para só por esse aviso: pede uma entrega ao portal e, se os dados responderem (o portal pode reabri-los sem mudar o aviso), segue trabalhando e registra um alerta no log. Se os dados forem recusados, entra em **pausa** em vez de insistir, confere de novo a cada 5 minutos e retoma sozinho quando o acesso for reaberto (ex.: para a demonstração).
 
 Senha, token e cookie nunca vão para o log.
 
